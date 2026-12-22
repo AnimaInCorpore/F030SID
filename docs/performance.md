@@ -27,7 +27,21 @@ checksums match the C reference; `stream-gate` and `dsp-gate` pass.
 This is the published v0.2 player. The source has since changed the oscillator
 edges, the filter mix and the mixer's steady level (protocol v13,
 [cost](#current-optimizations)); the short gates pass with it, but this check has
-not been repeated.
+not been repeated. Its load is about that of v0.2, by the least ring fill (of
+3584 frames) of `stream-gate`'s stress traces, run on both on 2026-12-22 in
+calibrated Hatari; every checksum is equal to the reference:
+
+| Trace | v0.2, 6581 / 8580 | v0.3 source, 6581 / 8580 |
+| --- | ---: | ---: |
+| `noise` | 3579 / 3579 | 3579 / 3579 |
+| `sync_ring` | 3561 / 3561 | 3560 / 3560 |
+| `rand_1` | 2866 / not sampled | 2773 / not sampled |
+| `rand_2` | 383 / 2428 | 308 / 2389 |
+| `filt_1` | 288 / 1224 | 341 / 1282 |
+| `filt_2`, `filt_3` | one overtake each | one overtake each |
+
+The `rand` traces write every voice register at random, the `filt` traces the
+filter's too; `filt_2` and `filt_3` overtake in both versions.
 
 **Sixteen tunes pass both modes; Monofail exceeds real time** with 4
 overtakes in normal playback (120.34 s of audio) and 15 with diagnostics
@@ -276,7 +290,7 @@ does not resend coefficients.
 - **A filter write sends the coefficient words it changes**, not all eight
   (protocol v13). That more than pays for the mixer's steady level, one instruction
   (two cycles) a frame: the least ring fill of the random filter trace `filt_1` went
-  from 288 to 343 frames (6581) and from 1224 to 1280 (8580).
+  from 288 to 341 frames (6581) and from 1224 to 1282 (8580).
 - **The ring holds 4096 frames, one word each** (protocol v11; it was 1024
   stereo frames). The transmit interrupt sends each word twice, as left and
   right: `movep x:(r3)+n3,x:m_tx` with `n3` alternating between 0 and 1,

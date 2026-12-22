@@ -3,7 +3,12 @@
   for the Atari Falcon030
 ========================================
 
-Preview release v0.2
+Preview release v0.3
+
+New since v0.2: filtered tunes have the
+right balance of filtered and direct
+voices, high notes are brighter, and
+volume changes click as on the chip.
 
 F030SID.TTP is a TOS Takes Parameters
 player for Commodore 64 .sid music
@@ -182,11 +187,14 @@ has 326 cycles per sample.  A ring of
 4096 frames carries short busy parts;
 sustained overload can still stutter.
 
-Latest check: 2026-10-09, v0.2 player
-in calibrated Hatari, first 120
-seconds of seventeen
-single-SID PSID tunes, default songs
-and each tune's selected chip model.
+Last check with real tunes: v0.2 on
+2026-10-09 in calibrated Hatari, first
+120 seconds of seventeen single-SID
+PSID tunes, default songs and each
+tune's selected chip model.  It has
+not been repeated with v0.3, which in
+generated stress tests loads the DSP
+about as much as v0.2.
 
   Sixteen pass timing in both modes
     Commando, Cybernoid II, Edge of
