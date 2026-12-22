@@ -10,7 +10,7 @@ F030SID.TTP tune.sid
 
 ## Download and run on a Falcon
 
-Download [F030SID.ZIP](https://github.com/AnimaInCorpore/F030SID/releases/download/v0.2/F030SID.ZIP)
+Download [F030SID.ZIP](https://github.com/AnimaInCorpore/F030SID/releases/download/v0.3/F030SID.ZIP)
 from [GitHub Releases](https://github.com/AnimaInCorpore/F030SID/releases).
 Extract the `F030SID` folder and transfer it to your Atari Falcon030. Keep the
 player, demo and documentation together, double-click `F030SID.TTP`, and enter
@@ -19,7 +19,7 @@ filename instead. The DSP program is embedded; no separate `.LOD` is needed.
 
 Use a Falcon030 with a working DSP56001 and about 1 MB of free RAM. TOS 4.02
 and FreeMiNT 1.19 without memory protection are the tested emulator
-configurations. This is a preview for hardware testing:
+configurations (FreeMiNT with v0.2). This is a preview for hardware testing:
 physical-Falcon playback remains unverified. See [player instructions](docs/player.md)
 for options and [release packaging](docs/releases.md) for source and checksums.
 
@@ -38,11 +38,11 @@ the host, DSP and playback timing. See [processor split](docs/dsp-kernel.md#proc
 `release/f030sid.ttp` plays PSID files: `F030SID.TTP tune.sid [song] [-m 6581|8580]
 [-t seconds]`; `make package` wraps it into `release/F030SID.ZIP` (the player, a
 demo tune, a 40-column `README.TXT`, license text and source notices).
-The current published preview is [v0.2](https://github.com/AnimaInCorpore/F030SID/releases/tag/v0.2).
-Its packaged demo passes the 32-second player gate on both SID models. The
-source has since corrected faults that v0.2 still has: it mixes the filter's
-low-pass and high-pass outputs with the wrong polarity, loses 3-6 dB between 12
-and 16 kHz (now 1-3 dB) and leaves out the click of a volume change
+The current published preview is [v0.3](https://github.com/AnimaInCorpore/F030SID/releases/tag/v0.3).
+Its packaged demo passes the 32-second player gate on both SID models.
+It corrects v0.2, which mixes the filter's low-pass and high-pass outputs with
+the wrong polarity, loses 3-6 dB between 12 and 16 kHz (now 1-3 dB) and leaves out
+the click of a volume change
 ([reference model](src/ref/README.md#filter-mixer-and-external-filter)). All
 playback validation is from DSP-calibrated Hatari; no F030SID build has run
 on a physical Falcon.
@@ -53,7 +53,7 @@ playback. All seventeen checksums match the C reference; sixteen tunes pass the 
 Monofail records four transmitter overtakes in normal playback and fifteen
 with diagnostics. The pacing check now times the audio itself; by the old
 measure, which counted each tune's init routine, four more tunes failed. The
-check has not been repeated with the corrected source. These are emulator
+check has not been repeated with v0.3. These are emulator
 measurements, not a guarantee for complete songs or physical hardware. See [performance results and limits](docs/performance.md).
 
 `release/sidmenu.tos` provides a separate nine-tune keyboard menu using

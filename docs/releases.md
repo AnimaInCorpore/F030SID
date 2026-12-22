@@ -2,19 +2,21 @@
 
 [GitHub Releases](https://github.com/AnimaInCorpore/F030SID/releases) provides
 prebuilt downloads so a Falcon user does not need the assembler toolchain.
-The current published release is [v0.2](https://github.com/AnimaInCorpore/F030SID/releases/tag/v0.2),
-created on 2026-10-09 at commit `1e6b1a970e48fcd4f394a0ee648835d196f81907`.
-It replaces [v0.1](https://github.com/AnimaInCorpore/F030SID/releases/tag/v0.1)
-(2026-10-08, commit `4781be06dfb8a62fa90ab1aee14b6d33e5d1184f`), whose player
-stays in supervisor mode and leaves FreeMiNT unresponsive.
+The current published release is [v0.3](https://github.com/AnimaInCorpore/F030SID/releases/tag/v0.3),
+created on 2026-12-22 at commit `f5616067ec4f8bbbde444a99731dfe57209af022`.
 It is marked as a preview because physical hardware validation remains
 outstanding. The tag and assets describe that snapshot; current checkout
-documentation may include later corrections. Both releases mix the filter's
-low-pass and high-pass outputs with the wrong polarity, are 3-6 dB short of
-treble between 12 and 16 kHz, and leave out the click of a volume change; the
-source has since corrected the polarity and the click and brought the treble
-loss down to 1-3 dB
+documentation may include later corrections.
+
+It replaces [v0.2](https://github.com/AnimaInCorpore/F030SID/releases/tag/v0.2)
+(2026-10-09, commit `1e6b1a970e48fcd4f394a0ee648835d196f81907`) and
+[v0.1](https://github.com/AnimaInCorpore/F030SID/releases/tag/v0.1)
+(2026-10-08, commit `4781be06dfb8a62fa90ab1aee14b6d33e5d1184f`). Both mix the
+filter's low-pass and high-pass outputs with the wrong polarity, are 3-6 dB short
+of treble between 12 and 16 kHz, and leave out the click of a volume change; v0.3
+corrects the polarity and the click and brings the treble loss down to 1-3 dB
 ([reference model](../src/ref/README.md#filter-mixer-and-external-filter)).
+v0.1's player also stays in supervisor mode and leaves FreeMiNT unresponsive.
 
 ## Assets
 
@@ -35,6 +37,26 @@ configurations; other TOS versions, MagiC, memory protection and physical
 Falcon playback have not been verified. Single-SID PAL PSID tunes are supported,
 subject to the measured [playback limits](performance.md#two-minute-load-check). RSID,
 interrupt-driven digis, NTSC and extra SIDs remain unsupported.
+
+## Validation of v0.3
+
+Built with `make release-assets` from a clean clone of commit `f561606` with
+both submodules at their recorded revisions (reSID `3bf8eff2`, f030dsp3d
+`9a87bd90`). `make package-gate` passes both 6581 and 8580 for 32 seconds:
+1,573,438 frames per model, 32.01 s of audio for 32.00 s of frames, minimum
+ring fill 3568 (6581) and 3567 (8580) of 3584, matching reference checksums and
+no overtakes or SSI underrun flag. The published player's SHA-256 is
+`9bd11e57aa8f7004a901d1f9d4181cf9f2398b37606f1e1ec3f79e1301a14972`.
+`stream-gate` and all 104 runs of `dsp-gate` pass. The uploaded assets are equal
+to the tested files.
+
+Not repeated since v0.2: the [two-minute check of real
+tunes](performance.md#current-check-2026-10-09), whose stress-trace comparison
+shows about the same load, and the FreeMiNT measurements. These are emulator
+checks, not physical-Falcon validation.
+
+`tools/package_release.py` now writes `SHA256SUMS` with plain line ends on Windows
+too, where text mode would have made `sha256sum -c` fail.
 
 ## Validation of v0.2
 

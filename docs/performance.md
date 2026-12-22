@@ -24,14 +24,14 @@ DSP-calibrated Hatari. Player SHA-256
 changes this check describes. All seventeen render clocks and diagnostic
 checksums match the C reference; `stream-gate` and `dsp-gate` pass.
 
-This is the published v0.2 player. The source has since changed the oscillator
+This is the published v0.2 player. v0.3 changes the oscillator
 edges, the filter mix and the mixer's steady level (protocol v13,
 [cost](#current-optimizations)); the short gates pass with it, but this check has
 not been repeated. Its load is about that of v0.2, by the least ring fill (of
 3584 frames) of `stream-gate`'s stress traces, run on both on 2026-12-22 in
 calibrated Hatari; every checksum is equal to the reference:
 
-| Trace | v0.2, 6581 / 8580 | v0.3 source, 6581 / 8580 |
+| Trace | v0.2, 6581 / 8580 | v0.3, 6581 / 8580 |
 | --- | ---: | ---: |
 | `noise` | 3579 / 3579 | 3579 / 3579 |
 | `sync_ring` | 3561 / 3561 | 3560 / 3560 |
