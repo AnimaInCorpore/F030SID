@@ -23,8 +23,6 @@ int main(int argc, char **argv)
     long long c = 0, n = 0;
     const double glp = 5182881 / 8388608.0, ghp = 8522 / 8388608.0;
     const double mixk[2] = { 3491 / 8388608.0, 1586 / 8388608.0 };
-    const double fg[2] = { 2913280 / 4194304.0, 4305920 / 4194304.0 };
-    const double cancel[2] = { 7936000 / 8388608.0, 8388607 / 8388608.0 };
 
     if (argc < 5) return 2;
     fc = atoi(argv[2]); res = atoi(argv[3]); fm = atoi(argv[4]);
@@ -47,9 +45,9 @@ int main(int argc, char **argv)
         v1 = a1 * s1 + a2 * v3;
         v2 = s2 + a2 * s1 + a3 * v3;
         s1 = 2 * v1 - s1; s2 = 2 * v2 - s2;
-        hp = x - k * v1 - cancel[s.model] * v2;
-        f = ((fm & 1) ? v2 : 0) + ((fm & 2) ? v1 : 0) + ((fm & 4) ? hp : 0);
-        mixed = 4 * f * fg[s.model];
+        hp = x - k * v1 - v2;
+        f = 2 * (s.flt.c.wl * v2 + s.flt.c.wb * v1 + s.flt.c.wh * hp) / 8388608.0;
+        mixed = 4 * f + 2.0 * s.flt.c.dc;
         mixed *= s.flt.vol * mixk[s.model] * 2.0 * 8388608.0 / 16777216.0 * 2.0 / 2.0;
         {   /* external filter, exact */
             double d = mixed - xl, v = glp * d; y = xl + v; xl = y + v;

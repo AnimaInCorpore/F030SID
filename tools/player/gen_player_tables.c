@@ -15,6 +15,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#define SET_BYTES ((2048 + 128 * 29) * 4)       /* one filter set */
+
 static FILE *out, *inc;
 static long pos;
 
@@ -69,29 +71,23 @@ int main(int argc, char **argv)
             mark(wname[k]);
             for (i = 0; i < 4096; i++) put(sid_tab_wave((sid_model_t)m, combined[k])[i]);
         }
-        mark("SIDTAB_G");                       /* the filter: g, g*g, g*k0, k0 by fc (Q21) */
-        for (i = 0; i < 2048; i++) put(filter_g_q21[m][i]);
-        mark("SIDTAB_G2");
-        for (i = 0; i < 2048; i++) put(filter_g2_q21[m][i]);
-        mark("SIDTAB_GK0");
-        for (i = 0; i < 2048; i++) put(filter_gk0_q21[m][i]);
-        mark("SIDTAB_K0");
-        for (i = 0; i < 2048; i++) put(filter_k0_q21[m][i]);
-        mark("SIDTAB_KR");                      /* kr by res (Q21) */
-        for (i = 0; i < 16; i++) put(filter_kr_q21[m][i]);
-        mark("SIDTAB_RECIP");                   /* 257: 1/m for m in [1, 2], Q24 */
-        for (i = 0; i < 257; i++) put(filter_recip_q24[i]);
-        mark("SIDTAB_WL");                      /* the outputs' gains / 2 by fc (Q23 words) */
-        for (i = 0; i < 2048; i++) put((uint32_t)filter_wl_q22[m][i]);
-        mark("SIDTAB_WB");
-        for (i = 0; i < 2048; i++) put((uint32_t)filter_wb_q22[m][i]);
-        mark("SIDTAB_WH");
-        for (i = 0; i < 2048; i++) put((uint32_t)filter_wh_q22[m][i]);
-        mark("SIDTAB_WLEAK");
-        for (i = 0; i < 2048; i++) put((uint32_t)filter_wleak_q22[m][i]);
         mark("SIDTAB_BLEP");                    /* 129: polyBLEP step residual, Q23 */
         for (i = 0; i < 129; i++) put((uint32_t)sid_tab_blep()[i] & 0xffffff);
-        mark("SIDTAB_SIZE");
+        mark("SIDTAB_S");                       /* the filter: s by res (Q21) */
+        for (i = 0; i < 16; i++) put(filter_s_q21[m][i]);
+        mark("SIDTAB_T");                       /* the way of the weights between two resonances, by res (Q15) */
+        for (i = 0; i < 16; i++) put((uint32_t)filter_t_q15[m][i]);
+        mark("SIDTAB_DC");                      /* 128: the mixer's steady level / 2 by mode and routing */
+        for (i = 0; i < 128; i++) put((uint32_t)filter_dc[m][i]);
+        mark("SIDTAB_RECIP");                   /* 257: 1/m for m in [1, 2], Q24 */
+        for (i = 0; i < 257; i++) put(filter_recip_q24[i]);
+        mark("SIDTAB_FSET");                    /* 3: the offset of the set for one, two and three routed voices */
+        for (i = 1; i <= 3; i++)
+            put((uint32_t)(pos + (4 - i) * 4 + (filter_set[m][i] - filter_set[m][1]) * SET_BYTES));
+        for (k = filter_set[m][1]; k <= filter_set[m][3]; k++) {        /* the sets: g by fc, then the rows by fc / 16 */
+            for (i = 0; i < 2048; i++) put(filter_g_q21[k][i]);
+            for (i = 0; i < 128 * 29; i++) put((uint32_t)filter_row[k][i / 29][i % 29]);
+        }
         fclose(out);
         fclose(inc);
         inc = NULL;

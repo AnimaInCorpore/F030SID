@@ -7,7 +7,7 @@ inside `release/F030SID.ZIP`. Start it from the desktop parameter dialog or
 a shell, passing the tune filename.
 
 `release/f030sid.ttp` runs the tune's 6510 code on the 68030 and sends
-cycle-stamped SID writes and filter coefficients to the DSP's protocol v12
+cycle-stamped SID writes and filter coefficients to the DSP's protocol v13
 stream. Supported playback is single-SID PAL PSID with a play routine called
 at a fixed frame or timer rate. The loader also accepts RSID headers; that
 does not supply the interrupts or full C64 environment RSID needs.
@@ -139,7 +139,7 @@ it; `make package` does not include it in `F030SID.ZIP`.
 
 ## Playback status
 
-The latest [two-minute check](performance.md#current-check-2026-10-09), dated 2026-10-09, runs
+The latest [two-minute check](performance.md#current-check-2026-10-09), of the v0.2 player on 2026-10-09, runs
 seventeen single-SID PSIDs with their default subsong and header-selected
 model. All diagnostic checksums and render clocks match the reference.
 Sixteen tunes pass both normal and diagnostic gates. Monofail has four normal

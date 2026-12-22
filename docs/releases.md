@@ -9,7 +9,12 @@ It replaces [v0.1](https://github.com/AnimaInCorpore/F030SID/releases/tag/v0.1)
 stays in supervisor mode and leaves FreeMiNT unresponsive.
 It is marked as a preview because physical hardware validation remains
 outstanding. The tag and assets describe that snapshot; current checkout
-documentation may include later corrections.
+documentation may include later corrections. Both releases mix the filter's
+low-pass and high-pass outputs with the wrong polarity, are 3-6 dB short of
+treble between 12 and 16 kHz, and leave out the click of a volume change; the
+source has since corrected the polarity and the click and brought the treble
+loss down to 1-3 dB
+([reference model](../src/ref/README.md#filter-mixer-and-external-filter)).
 
 ## Assets
 

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Gate the 68030 filter coefficient routine against the C one.
 
-src/m68k/coeftest.s computes the eight coefficient words for every
-third fc and every res on both chip models under Hatari; they must equal what
+src/m68k/coeftest.s computes the seven coefficient words for every third fc and
+every res on both chip models, with the routing and the mode running through
+all their values, under Hatari; they must equal what
 sid_filter_coeffs() in src/ref/sid_ref.c gives (printed by `coefref`).
 
   coef_gate.py --vasm V --vlink L --hatari H --tos ROM --coefref C

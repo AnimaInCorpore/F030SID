@@ -182,8 +182,9 @@ has 326 cycles per sample.  A ring of
 4096 frames carries short busy parts;
 sustained overload can still stutter.
 
-Latest check: 2026-10-09, calibrated
-Hatari, first 120 seconds of seventeen
+Latest check: 2026-10-09, v0.2 player
+in calibrated Hatari, first 120
+seconds of seventeen
 single-SID PSID tunes, default songs
 and each tune's selected chip model.
 
@@ -235,8 +236,9 @@ waveforms are not.
 
 The filter follows the response of
 the 6581 and the 8580 as reSID models
-them, to about 1.6 dB.  The 6581's
-filter distortion is not modelled.
+them, to about 1.8 and 0.3 dB on
+average.  The 6581's filter distortion
+is not modelled.
 
 
 UNDER THE HOOD

@@ -3,7 +3,7 @@
 `src/dsp/sid.asm.in` implements all three SID voices, the fitted filter,
 mixer and SSI stream on the DSP56001. It is generated from one per-voice
 source template and gated bit for bit against the [C reference](../src/ref/README.md).
-The current host/DSP protocol is v12.
+The current host/DSP protocol is v13.
 
 ## Processor split
 
@@ -45,25 +45,26 @@ its single-cycle pipelines.
 
 - the routing (`$17`), voice 3 off, the LP/BP/HP bits and the volume (`$18`);
 - a TPT state-variable filter: coefficients `a1 a2 a3 k/4` are 24-bit words the
-  68030 derives when cutoff or resonance changes (so filter coefficient
+  68030 derives when cutoff, resonance, routing or mode changes (so filter coefficient
   derivation does not divide on the DSP); states are 48-bit (X = integer part, Y = fraction, one
   `L:` move each); the products use the integer part of the state, so each
   multiplication is one MPY/MAC and the fraction is only carried in the
   accumulate. The routed voices enter divided by four for the resonance
   headroom (`x = sum >> 2`, +-2^22 against the 2^23 limit);
-- the high-pass term is `x - 4*(k/4)*bp - lp`; the selected outputs are summed with
-  weights the host sends with the coefficients (each output's gain per cutoff, and a
-  share of the low-pass in the high-pass output), set up when `$18` or the
-  coefficients change;
-- mixer: direct voices plus the filter path, times
+- the high-pass term is `x - 4*(k/4)*bp - lp`. Each output of the chip is a mix of
+  the filter's three; the host sums the selected outputs' weights, so the DSP
+  multiplies by three words (`wl wb wh`) whatever the mode;
+- mixer: the direct voices, on top of the chip's steady level for this mode and
+  routing (`dc`, one word from the host), plus the filter path, times
   `volume * scale` (computed on the DSP when `$18` is written), into the
   external filter (15.9 kHz and 15.9 Hz one-pole TPT, 48-bit states), rounded
   to the 16-bit chip scale; `FRAME` returns that as a fourth word.
 
 The 68030 derivation of the coefficient words is `sid_filter_coeffs()` in
-`src/ref/sid_ref.c`: tables of `g`, `g*g` and `g*k0` per fc, `kr` per res, and a
-257-entry reciprocal table with linear interpolation, so no divide and two
-multiplies at most; the 68030 routine is `src/m68k/filtcoef.s` (gated word for word,
+`src/ref/sid_ref.c`: tables of `g` per fc, damping and weights per 16 fc, the
+resonance's curve, the steady level per mode and routing, and a 257-entry reciprocal
+table with linear interpolation, so no divide; the 6581 has a set of tables each for
+one, two and three routed voices. The 68030 routine is `src/m68k/filtcoef.s` (gated word for word,
 `make coef-gate`); the frame-by-frame harness still takes the words from its vector.
 
 The band-limited path follows the reference's `bl` output
@@ -135,7 +136,7 @@ playback began with a whole ring (83 ms) of silence.
 (up to 1024) with SID cycles modulo 2^24. The horizon is the cycle below which frames may
 start; every write below horizon + 21 must already be supplied. A frame applies
 its due writes before clocking synthesis. Pseudo registers 32–39 carry the
-filter's eight coefficient words. Late feeding can interrupt continuity;
+eight words of `FILTER`; the player queues only those a write changes. Late feeding can interrupt continuity;
 the renderer does not silently run past the known write horizon.
 
 Status indices 0–7 report started, checksum, least ring fill in frames, queued
@@ -144,7 +145,7 @@ entries, render clock, overtakes, SSI underrun flag and the ring fill now
 at the next render step and when a host call ends a render run early.
 The checksum covers all three voices and the chip output.
 
-## Protocol v12
+## Protocol v13
 
 The authoritative definitions are `src/dsp/protocol.inc` and
 `src/m68k/protocol.i`; keep them synchronized. Commands exchange 24-bit words.
@@ -157,8 +158,8 @@ Every command returns one word except `FRAME`, which returns four.
 | `RESET` | Resets chip state, retaining uploaded tables |
 | `LOAD_X`, `LOAD_Y` | Address, count, words |
 | `LOAD_X_HI` | Address, count, words; fills upper twelve bits, preserving lower twelve |
-| `CONFIG` | Wave zero, floating TTL, model, shift reset start, reserved word, mixer scale, filter gain |
-| `FILTER` | `a1,a2,a3,k4,wl,wb,wh,wleak` |
+| `CONFIG` | Wave zero, floating TTL, model, shift reset start, the mixer's steady level at reset, mixer scale, filter gain |
+| `FILTER` | `a1,a2,a3,k4,dc,wl,wb,wh` |
 | `FRAME` | Returns three band-limited voice outputs and chip output, signed 24-bit words |
 | `STREAM_START`, `STREAM_STOP` | Starts/stops SSI streaming |
 | `STREAM_PUSH` | Count, timestamped writes, horizon; returns queue entries free |

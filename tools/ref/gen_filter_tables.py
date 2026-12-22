@@ -1,69 +1,100 @@
 #!/usr/bin/env python3
 """Generate src/ref/filter_tables.h from the parameters tools/ref/filter_fit.py
-fitted to reSID: per chip model and 11-bit fc, g = tan(pi f0 / fs), g*g, g*k0 and
-k0 (Q21), the three outputs' gains and the low-pass share in the high-pass
-output (gain / 2 as Q23 words, i.e. Q22), and per resonance kr (Q21). The
-player carries the same tables (tools/player/gen_player_tables.c)."""
-import math
+fitted to reSID. There are four sets: the 6581 with one, two and three voices
+routed through the filter, and the 8580. Per set and 11-bit fc: g = tan(pi f0 /
+fs), Q21. Per set and fc / 16: the damping's ka and kb (k = kb + ka * s(res),
+Q21), and the weights with which the model's low-pass, band-pass and high-pass
+make up each of the chip's outputs (weight / 2 as Q23 words, i.e. Q22), at
+resonance 0, 8 and 15. Per chip and resonance: s (Q21), and where the weights
+lie between the two resonances around it (Q15). Per chip, mode and routing: the
+mixer's steady level, half of it in voice units. The player carries the same
+tables (tools/player/gen_player_tables.c).
+
+The chip's low-pass and high-pass outputs are inverted against a voice routed
+past the filter, its band-pass output is not: the weights carry that as signs."""
+import itertools
+import re
 import numpy as np
 from scipy.interpolate import PchipInterpolator
 
 FS = 25175000.0 / 512
-F0_MAX = 20400.0          # tan() must stay below 4 for Q21 words
-SUM_MAX = 1.99            # LP and HP together: wl + wleak is one Q23 word of gain / 2
+G_MAX = 3.98              # g and k below 4: k / 4 is a Q23 word
+SUM_MAX = 1.99            # any modes together: a weight's sum / 2 is one Q23 word
+ROWS = 128
+NODES = (0, 8, 15)
+SETS = (("6581", 1), ("6581", 2), ("6581", 3), ("8580", 1))
 
 
-def load(model):
+def load(model, voices):
+    """g by fc; ka, kb and weights [node][mode * 3 + output] by row."""
     d = np.loadtxt(f"tools/ref/filter_fit_{model}.txt")
-    # Where the filter is all but closed (the 8580 at fc 0) the fit has nothing to hold on to:
-    # take the next row's shape and continue its cutoff downwards.
-    for i in range(len(d) - 2, -1, -1):
-        if d[i, 7] > 8.0:
-            d[i, 2:7] = d[i + 1, 2:7]
-            d[i, 1] = max(20.0, 2 * d[i + 1, 1] - d[i + 2, 1])
-    fc = d[:, 0]
-    x = np.arange(2048)
-    f0 = np.minimum(np.maximum.accumulate(d[:, 1]), F0_MAX)       # fit noise must not make it non-monotone
-    f0 = np.maximum.accumulate(np.exp(PchipInterpolator(fc, np.log(f0))(x)))
-    k0 = np.interp(x, fc, d[:, 2])
-    gl, gb, gh = (np.interp(x, fc, d[:, i]) for i in (3, 4, 5))
-    leak = np.interp(x, fc, d[:, 6]) * gh                         # as the weight on the low-pass output
-    leak = np.clip(leak, -SUM_MAX, SUM_MAX - gl)
-    kr = np.loadtxt(f"tools/ref/filter_q_{model}.txt")[:, 1]
-    return f0, k0, kr, gl, gb, gh, leak
+    d = d[d[:, 0] == voices].reshape(-1, len(NODES), 18)
+    fc = d[:, 0, 1]
+    assert (d[:, :, 2] == NODES).all() and (d[:, :, 3:6] == d[:, :1, 3:6]).all()
+    f0 = np.maximum.accumulate(d[:, 0, 3])                           # fit noise must not make it non-monotone
+    f0 = np.exp(PchipInterpolator(fc, np.log(f0))(np.arange(2048)))
+    g = np.minimum(np.tan(np.pi * f0 / FS), G_MAX)
+    row = (np.arange(ROWS) + 0.5) * (2048 // ROWS)
+    ka, kb = (np.interp(row, fc, d[:, 0, i]) for i in (4, 5))
+    kb = np.minimum(kb, G_MAX)
+    ka = np.minimum(ka, G_MAX - kb)
+    w = np.array([[np.interp(row, fc, d[:, n, i]) for i in range(6, 15)] for n in range(len(NODES))])
+    for modes in itertools.product((0, 1), repeat=3):
+        for i in range(3):
+            worst = np.abs(sum(m * w[:, 3 * j + i] for j, m in enumerate(modes))).max()
+            if worst > SUM_MAX:
+                raise SystemExit(f"{model} with {voices} voices: weight {i} of modes {modes} reaches {worst:.3f}")
+    return g, ka, kb, w
 
 
-def rows(values):
-    return "{\n" + ",".join(f"{v}" + ("\n" if i % 12 == 11 else "") for i, v in enumerate(values)) + "\n},\n"
+def resonance(model):
+    """s by resonance, and the way from one node to the next, 0..1."""
+    s = np.loadtxt(f"tools/ref/filter_q_{model}.txt")[:, 1]
+    mid = s[NODES[1]]
+    return s, np.where(np.arange(16) < NODES[1], (s[0] - s) / (s[0] - mid), (mid - s) / mid)
 
 
-def table(name, ctype, per_model, comment=""):
-    return (f"{comment}static const {ctype} {name}[2][{len(per_model[0])}] = {{\n"
-            + "".join(rows(v) for v in per_model) + "};\n\n")
+def steady(model):
+    """The level the mixer needs for the measured step per step of the volume."""
+    scale = int(re.search(rf"MIX_K23_{model}\s+(\d+)", open("src/ref/sid_ref.c").read())[1]) / 2 ** 23
+    d = np.loadtxt(f"tools/ref/filter_dc_{model}.txt")
+    assert (d[:, 0] * 8 + d[:, 1] == np.arange(128)).all()
+    return d[:, 2] / scale / 2
 
 
-data = [load(m) for m in ("6581", "8580")]
-q21 = lambda a: [int(round(v * (1 << 21))) for v in a]
-q22 = lambda a: [int(round(v * (1 << 22))) for v in a]
-g = [q21(np.tan(np.pi * d[0] / FS)) for d in data]
-k0 = [q21(d[1]) for d in data]
-out = ["/* Generated by tools/ref/gen_filter_tables.py from tools/ref/filter_fit_*.txt (reSID measurements). Do not edit. */\n",
-       "#ifndef FILTER_TABLES_H\n#define FILTER_TABLES_H\n\n"]
-out.append(table("filter_g_q21", "uint32_t", g))
-out.append(table("filter_g2_q21", "uint32_t", [[(v * v + (1 << 20)) >> 21 for v in gm] for gm in g],
-                 "/* g*g and g*k0 per fc, Q21: the products that do not depend on res */\n"))
-out.append(table("filter_gk0_q21", "uint32_t", [[(a * b + (1 << 20)) >> 21 for a, b in zip(gm, km)] for gm, km in zip(g, k0)]))
-out.append("/* 1/m for m = 1 + i/256, Q24 (257 entries, linear interpolation) */\nstatic const uint32_t filter_recip_q24[257] = {\n"
-           + ",".join(f"{int(round((1 << 24) / (1 + i / 256.0)))}" + ("\n" if i % 12 == 11 else "") for i in range(257)) + "\n};\n\n")
-out.append(table("filter_k0_q21", "uint32_t", k0, "/* k = 1/Q at res 0, per fc */\n"))
-out.append("/* k ratio against res 0, per res (k = k0 * kr) */\nstatic const uint32_t filter_kr_q21[2][16] = {\n"
-           + "".join("{" + ",".join(str(v) for v in q21(d[2])) + "},\n" for d in data) + "};\n\n")
-out.append(table("filter_wl_q22", "int32_t", [q22(d[3] / 1) for d in data],
-                 "/* the outputs' gains against a voice routed past the filter, per fc: gain / 2 as a Q23 word */\n"))
-out.append(table("filter_wb_q22", "int32_t", [q22(d[4]) for d in data]))
-out.append(table("filter_wh_q22", "int32_t", [q22(d[5]) for d in data]))
-out.append(table("filter_wleak_q22", "int32_t", [q22(d[6]) for d in data],
-                 "/* the low-pass share in the high-pass output, times its gain */\n"))
-out.append("#endif\n")
-open("src/ref/filter_tables.h", "w").write("".join(out))
-print("src/ref/filter_tables.h written")
+def q(values, bits):
+    return [int(round(v * (1 << bits))) for v in values]
+
+
+def block(values, per_line=12):
+    return "{\n" + "".join("    " + ", ".join(str(v) for v in values[i:i + per_line]) + ",\n"
+                           for i in range(0, len(values), per_line)) + "}"
+
+
+if __name__ == "__main__":
+    sets = [load(*s) for s in SETS]
+    chips = [resonance(m) for m in ("6581", "8580")]
+    out = ["/* Generated by tools/ref/gen_filter_tables.py from tools/ref/filter_fit_*.txt (reSID measurements). Do not edit. */\n"
+           "#ifndef FILTER_TABLES_H\n#define FILTER_TABLES_H\n\n"
+           "/* The set for a chip and the number of voices routed through the filter. */\n"
+           "static const unsigned char filter_set[2][4] = { { 0, 0, 1, 2 }, { 3, 3, 3, 3 } };\n\n"
+           "/* tan(pi f0 / fs) per set and fc, Q21 */\nstatic const uint32_t filter_g_q21[4][2048] = {\n"
+           + ",\n".join(block(q(s[0], 21)) for s in sets) + "\n};\n\n",
+           "/* Per set and fc / 16: ka, kb (Q21), then for resonance 0, 8 and 15 the weights of the model's\n"
+           " * low-pass, band-pass and high-pass in the chip's low-pass, in its band-pass and in its high-pass (Q22) */\n"
+           f"static const int32_t filter_row[4][{ROWS}][29] = {{\n"]
+    for g, ka, kb, w in sets:
+        out.append("{\n" + "".join("    { " + ", ".join(str(v) for v in q([ka[i], kb[i]], 21) + q(w[:, :, i].ravel(), 22)) + " },\n"
+                                   for i in range(ROWS)) + "},\n")
+    out.append("};\n\n/* s per chip and resonance, Q21: k = kb + ka * s */\nstatic const uint32_t filter_s_q21[2][16] = {\n"
+               + ",\n".join(block(q(s, 21), 8) for s, _ in chips) + "\n};\n\n"
+               "/* The way of the weights from resonance 0 to 8 (for 0-7), from 8 to 15 (for 8-15), Q15 */\n"
+               "static const int32_t filter_t_q15[2][16] = {\n"
+               + ",\n".join(block(q(t, 15), 8) for _, t in chips) + "\n};\n\n")
+    out.append("/* The mixer's steady level / 2, in voice units, per chip and [mode * 8 + routing] ($18 bits 7-4, $17 bits 2-0) */\n"
+               "static const int32_t filter_dc[2][128] = {\n"
+               + ",\n".join(block(q(steady(m), 0), 8) for m in ("6581", "8580")) + "\n};\n\n")
+    out.append("/* 1/m for m = 1 + i/256, Q24 (257 entries, linear interpolation) */\nstatic const uint32_t filter_recip_q24[257] = "
+               + block([int(round((1 << 24) / (1 + i / 256.0))) for i in range(257)]) + ";\n\n#endif\n")
+    open("src/ref/filter_tables.h", "w", newline="\n").write("".join(out))
+    print("src/ref/filter_tables.h written")

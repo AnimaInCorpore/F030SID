@@ -84,13 +84,14 @@ typedef struct {
 } sid_voice_t;
 
 /* Filter, mixer and external filter (registers $15-$18). The coefficient words
- * are derived on the host (68030) when fc or res change, see sid_filter_coeffs;
+ * are derived on the host (68030) when these registers change, see sid_filter_coeffs;
  * the state is what the DSP integrates every frame. All 24-bit words. */
 typedef struct {
     int32_t a1, a2, a3;           /* TPT coefficients, Q23 */
     int32_t k4;                   /* k = 1/Q divided by 4, Q23 */
-    int32_t wl, wb, wh;           /* the low-pass, band-pass and high-pass outputs' gains / 2, Q23 */
-    int32_t wleak;                /* the low-pass share in the high-pass output (times its gain) / 2, Q23, signed */
+    int32_t dc;                   /* the mixer's steady level / 2, in voice units: heard when the volume moves */
+    int32_t wl, wb, wh;           /* the weights / 2 of the filter's low-pass, band-pass and high-pass in the
+                                   * sum of the selected outputs, Q23, signed */
 } sid_filter_coeffs_t;
 #define SID_FILTER_COEFF_WORDS 8
 
@@ -138,12 +139,13 @@ int32_t sid_wave_zero(sid_model_t model);
 int32_t sid_floating_ttl_start(sid_model_t model);
 
 /* The per-model constants the DSP is configured with (words of the mixer and filter
- * stages): a reserved word (once the high-pass cancellation), mixer scale Q23, filter
- * path gain Q22 (1.0: the outputs' gains travel with the coefficients). */
-void sid_mix_config(sid_model_t model, int32_t *hp_cancel, int32_t *mix_k, int32_t *filter_gain);
+ * stages): the mixer's steady level at reset (then it travels with the coefficients), mixer
+ * scale Q23, filter path gain Q22 (1.0: the outputs' weights travel with the coefficients). */
+void sid_mix_config(sid_model_t model, int32_t *dc, int32_t *mix_k, int32_t *filter_gain);
 
-/* Host-side derivation of the filter coefficient words (table lookups, no divide). */
-void sid_filter_coeffs(sid_model_t model, unsigned fc, unsigned res, sid_filter_coeffs_t *c);
+/* Host-side derivation of the filter coefficient words (table lookups, no divide): from the
+ * cutoff, the $17 byte (resonance and routing) and the mode bits, 1 LP, 2 BP, 4 HP, 8 voice 3 off. */
+void sid_filter_coeffs(sid_model_t model, unsigned fc, unsigned resfilt, unsigned mode, sid_filter_coeffs_t *c);
 
 void sid_ref_reset(sid_ref_t *s, sid_model_t model);
 

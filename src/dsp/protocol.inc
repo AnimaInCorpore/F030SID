@@ -3,7 +3,7 @@
 ; Every exchange is a burst of 24-bit host words followed by exactly one
 ; reply word. Commands are listed with their trailing argument words.
 
-DSP_PROTOCOL_VERSION equ     12
+DSP_PROTOCOL_VERSION equ     13
 
 DSP_CMD_PING        equ     $010000     ; -> DSP_REPLY_HELLO
 DSP_CMD_WRITE_REG   equ     $020000     ; reg, value -> OK
@@ -17,15 +17,15 @@ DSP_CMD_FRAME       equ     $0c0000     ; -> four words: the voice 1, 2 and 3 ou
 DSP_CMD_LOAD_Y      equ     $0d0000     ; address, count, count words (Y memory) -> OK
 DSP_CMD_LOAD_X_HI   equ     $0f0000     ; address, count, count words -> OK: each word becomes the upper twelve
                                         ; bits of the X word there (the lower twelve stay): combined-waveform table 7
-DSP_CMD_FILTER      equ     $0e0000     ; a1, a2, a3, k4, wl, wb, wh, wleak (Q23 words, host-derived: the filter's
-                                        ; coefficients, the three outputs' gains / 2, the low-pass share in the
-                                        ; high-pass output) -> OK
+DSP_CMD_FILTER      equ     $0e0000     ; a1, a2, a3, k4, dc, wl, wb, wh (host-derived: the filter's coefficients,
+                                        ; Q23, the mixer's steady level / 2 and the weights / 2 of the filter's
+                                        ; three outputs, Q23) -> OK
 DSP_FILTER_WORDS    equ     8
 ; The SSI stream (docs/dsp-kernel.md): the DSP renders ahead into a ring the SSI
 ; transmitter plays. Writes are stamped with their SID cycle (mod 2^24), sent in
 ; order; the horizon is the cycle below which frames may start, and every write
 ; below horizon + 21 must have been sent by then. Register numbers 32-39 in a
-; queued write carry the filter's eight coefficient words.
+; queued write carry the eight words of DSP_CMD_FILTER.
 DSP_CMD_STREAM_START equ    $100000     ; -> OK (clock 0, queue empty, transmitter on)
 DSP_CMD_STREAM_PUSH equ     $110000     ; count, count * (cycle, register, value), horizon -> queue entries free
 DSP_CMD_STREAM_READ equ     $120000     ; index -> status word: 0 started, 1 checksum, 2 least ring

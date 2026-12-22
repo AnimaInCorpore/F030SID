@@ -133,12 +133,12 @@ def level_db(y, ref):
 LIMITS = {
     "6581": {
         "saw":   {1873: -65, 7509: -46, 17250: -41, 34190: -38, 64720: -34},
-        "pulse": {1873: -60, 7509: -50, 17250: -46, 34190: -50, 64720: -55},
+        "pulse": {1873: -60, 7509: -53, 17250: -48, 34190: -51, 64720: -50},
         "tri":   {1873: -61, 7509: -44, 17250: -38, 34190: -34, 64720: -31},
     },
     "8580": {
-        "saw":   {1873: -65, 7509: -53, 17250: -48, 34190: -46, 64720: -42},
-        "pulse": {1873: -60, 7509: -50, 17250: -46, 34190: -50, 64720: -55},
+        "saw":   {1873: -65, 7509: -56, 17250: -51, 34190: -49, 64720: -45},
+        "pulse": {1873: -60, 7509: -53, 17250: -48, 34190: -51, 64720: -50},
         "tri":   {1873: -71, 7509: -59, 17250: -49, 34190: -40, 64720: -33},
     },
 }
@@ -172,8 +172,8 @@ def band_gate(build, out):
                 a_n, a_b = alias_db(naive, ref, f0), alias_db(band, ref, f0)
                 lim = LIMITS[model][kind][f]
                 lv = level_db(band, ref)
-                # the polyBLEP kernel is a low-pass: up to ~2 dB of high-band droop
-                good = a_b <= lim and a_b <= a_n + 1.0 and abs(lv) < 2.5
+                # the polyBLEP kernel is a mild low-pass: up to 1 dB for a narrow pulse
+                good = a_b <= lim and a_b <= a_n + 1.0 and abs(lv) < 1.5
                 print(f"{model:<6}{kind:<7}{f:>7}{f0:>8.0f}{a_n:>9.1f}{a_b:>9.1f}{lim:>8}{lv:>+10.2f}  {'ok' if good else 'FAIL'}")
                 ok &= good
     return ok

@@ -21,8 +21,8 @@ tables, exact bulk-clocked envelopes and sync, and a fitted TPT filter with
 
 The measured implementation supersedes the original paper cycle estimates.
 Some passages exceed the budget even after optimization. In the
-[latest two-minute load check](performance.md#two-minute-load-check), twelve of seventeen tunes
-pass both playback modes; Monofail overtakes and four other tunes miss pacing.
+[latest two-minute load check](performance.md#current-check-2026-10-09), sixteen of
+seventeen tunes pass both playback modes; Monofail overtakes the renderer.
 The ring absorbs short spikes, not sustained overload. Two SIDs and nonlinear
 6581 filter distortion are not implemented.
 
@@ -68,7 +68,7 @@ In-band alias power relative to the signal (dB, lower is better; full table in
 
 **Update, from the reference model** (`src/ref/README.md`, measured on reSID's
 modeled DAC, envelope and the 20/21-cycle frame grid): the 8580 reproduces the
-figures above (saw -55.6/-44.7 dB at 441 Hz/3.8 kHz); the 6581 is 7-9 dB worse
+figures above (saw -58.3/-47.7 dB at 441 Hz/3.8 kHz, with the kernel now used); the 6581 is 7-9 dB worse
 on saw and triangle because its non-linear DAC puts kinks in the ramp that an
 edge-only polyBLEP does not correct. The frame grid also jitters the sample
 instants by up to a cycle, and evaluating the phase at the true instant

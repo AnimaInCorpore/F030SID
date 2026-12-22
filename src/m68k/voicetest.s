@@ -115,7 +115,7 @@ run_vector:
         bsr     dsp_put
         move.l  #cfg_sr_start,d0
         bsr     dsp_put
-        move.l  #cfg_hp_cancel,d0
+        move.l  #cfg_dc,d0
         bsr     dsp_put
         move.l  #cfg_mix_k,d0
         bsr     dsp_put
@@ -141,9 +141,9 @@ ev_loop:
         bsr     dsp_put
         bsr     dsp_get
         move.l  4(a0),d0
-        cmp.l   #21,d0                  ; fc and res/routing changes carry new filter coefficients
+        cmp.l   #21,d0                  ; writes to $15-$18 carry new filter coefficients
         blt.s   ev_next
-        cmp.l   #23,d0
+        cmp.l   #24,d0
         bgt.s   ev_next
         lea     12(a0),a2
         bsr     send_coef

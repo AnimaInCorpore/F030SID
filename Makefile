@@ -107,7 +107,7 @@ $(REF_BUILD)/oracle_resid$(REF_EXE): tools/ref/oracle_resid.cc src/ref/sid_ref.h
 	$(HOST_CXX) -O2 $(HOST_STATIC) -std=gnu++11 -w -I$(RESID_GEN) -I$(RESID_DIR) -Isrc/ref \
 		-DVERSION='"1.0"' $(addprefix $(RESID_DIR)/,$(RESID_SOURCES)) $< -o $@
 
-$(REF_BUILD)/ref_run$(REF_EXE): tools/ref/ref_run.c src/ref/sid_ref.c src/ref/sid_ref.h
+$(REF_BUILD)/ref_run$(REF_EXE): tools/ref/ref_run.c src/ref/sid_ref.c src/ref/sid_ref.h src/ref/filter_tables.h src/ref/blep_table.h
 	@mkdir -p $(REF_BUILD)
 	$(HOST_CC) -O2 $(HOST_STATIC) -std=c99 -Wall -Wextra -Isrc/ref src/ref/sid_ref.c $< -o $@ -lm
 
@@ -115,7 +115,7 @@ $(REF_BUILD)/ref_run$(REF_EXE): tools/ref/ref_run.c src/ref/sid_ref.c src/ref/si
 ref-gate: ref
 	$(PYTHON) tools/ref/voice_gate.py --build $(REF_BUILD) | tee $(REF_BUILD)/gate-results.txt
 
-# The reference filter/mixer against reSID by spectrum (not bit-exact: reSID
+# The reference filter/mixer against reSID by spectrum and polarity (not bit-exact: reSID
 # integrates an analog model at 1 MHz). Needs numpy and scipy.
 filter-gate: ref
 	$(PYTHON) tools/ref/filter_gate.py --build $(REF_BUILD) | tee $(REF_BUILD)/filter-gate-results.txt
@@ -124,7 +124,7 @@ filter-gate: ref
 # becomes a test vector, the m68k harness replays it through the kernel, and the
 # DSP's output words must equal the reference model's. DSP_GATE_ARGS=--quick runs
 # two traces; trace names after it select others.
-$(REF_BUILD)/make_vec$(REF_EXE): tools/dsp/make_vec.c src/ref/sid_ref.c src/ref/sid_ref.h
+$(REF_BUILD)/make_vec$(REF_EXE): tools/dsp/make_vec.c src/ref/sid_ref.c src/ref/sid_ref.h src/ref/filter_tables.h src/ref/blep_table.h
 	@mkdir -p $(REF_BUILD)
 	$(HOST_CC) -O2 $(HOST_STATIC) -std=c99 -Wall -Wextra -Isrc/ref src/ref/sid_ref.c $< -o $@ -lm
 
@@ -319,11 +319,11 @@ $(REF_BUILD)/psidref$(REF_EXE): tools/player/psidref.c $(PLAYER_OPS)
 	@mkdir -p $(REF_BUILD)
 	$(HOST_CC) -O2 $(HOST_STATIC) -std=c99 -Wall -Wextra -I$(GENERATED_BUILD) $< -o $@
 
-$(REF_BUILD)/gen_player_tables$(REF_EXE): tools/player/gen_player_tables.c src/ref/sid_ref.c src/ref/sid_ref.h src/ref/filter_tables.h
+$(REF_BUILD)/gen_player_tables$(REF_EXE): tools/player/gen_player_tables.c src/ref/sid_ref.c src/ref/sid_ref.h src/ref/filter_tables.h src/ref/blep_table.h
 	@mkdir -p $(REF_BUILD)
 	$(HOST_CC) -O2 $(HOST_STATIC) -std=c99 -Wall -Wextra -Isrc/ref src/ref/sid_ref.c $< -o $@ -lm
 
-$(REF_BUILD)/coefref$(REF_EXE): tools/player/coefref.c src/ref/sid_ref.c src/ref/sid_ref.h src/ref/filter_tables.h
+$(REF_BUILD)/coefref$(REF_EXE): tools/player/coefref.c src/ref/sid_ref.c src/ref/sid_ref.h src/ref/filter_tables.h src/ref/blep_table.h
 	@mkdir -p $(REF_BUILD)
 	$(HOST_CC) -O2 $(HOST_STATIC) -std=c99 -Wall -Wextra -Isrc/ref src/ref/sid_ref.c $< -o $@ -lm
 

@@ -55,7 +55,7 @@ F_A1            equ     $04             ; TPT coefficients, Q23 words (host-deri
 F_A2            equ     $05
 F_A3            equ     $06
 F_K4            equ     $07             ; k = 1/Q divided by 4
-F_CC            equ     $08             ; (reserved config word; the coefficient stream passes over it)
+F_DC            equ     $08             ; the mixer's steady level / 2 (host-derived, with the coefficients)
 F_FG            equ     $09             ; filter path gain, Q22 (config)
 F_VK            equ     $0a             ; volume * mixer scale
 F_LPW           equ     $0b             ; external low-pass coefficient
@@ -64,7 +64,9 @@ K21             equ     $0d             ; L: X = 21, Y = 21 << 11
 G_N             equ     $0e             ; L: X = cycles in this frame, Y = the same << 11
 F_RT            equ     $0f             ; bit 0: some voice is routed through the filter
 ; Y short globals. $00-$08: mr0 md0 mr1 md1 mr2 md2 mlp mbp mhp, the voices' routed
-; and direct weights and the mode weights, multiplied in so the routing needs no branches
+; and direct weights, multiplied in so the routing needs no branches, and the weights / 2 of
+; the filter's three outputs (Q23, signed), which the host derives with the coefficients
+F_MLP           equ     $06
 K_EPSINC        equ     $09             ; EPS_INC
 K_FFF           equ     $0a             ; $fff
 K_7FF           equ     $0b             ; $7ff
@@ -101,10 +103,7 @@ G_UNDER         equ     $55             ; times the transmitter overtook the ren
 G_TUE           equ     $56             ; bit 0: the SSI reported a transmit underrun
 G_LAST          equ     $57             ; ring fill after the last rendered frame (status 7: the host adds
                                         ; what is still buffered at the endpoint to its timing)
-F_WL            equ     $58             ; the filter outputs' gains / 2 (Q23, host-derived with the coefficients):
-F_WB            equ     $59             ; low-pass, band-pass, high-pass,
-F_WH            equ     $5a
-F_WLEAK         equ     $5b             ; and the low-pass share in the high-pass output
+; X:$58-$5b are spare.
 ; band-limiting (bl_corr and its callers)
 G_JUMPW         equ     $5c             ; wave DAC word of code $fff less that of code 0 (set by CONFIG)
 G_BLDAC         equ     $5d             ; the DAC word being corrected
@@ -270,9 +269,10 @@ vbend:
 ; routing is a multiply by the weights in Y memory (no branches), the
 ; coefficients ride on the ALU instructions, and r4/r5/r6 end balanced.
 mix_frame:
+        move    x:<F_DC,b                       ; the steady level
         move    x:(r0)+n0,x0    y:(r4)+,y0      ; v0, mr0
         mpy     x0,y0,a         y:(r4)+,y1      ; md0
-        mpy     x0,y1,b         x:(r0)+n0,x0  y:(r4)+,y0        ; v1, mr1
+        mac     x0,y1,b         x:(r0)+n0,x0  y:(r4)+,y0        ; v1, mr1
         mac     x0,y0,a         y:(r4)+,y1      ; md1
         mac     x0,y1,b         x:(r0)+n0,x0  y:(r4)+,y0        ; v2, mr2
         mac     x0,y0,a         y:(r4)-n4,y1    ; md2 (r4 back at mr0)
@@ -1728,7 +1728,7 @@ start:
         jsr     reset_state
         jmp     main_loop
 
-cmd_config:                             ; wave zero, floating TTL, model, shift reset start, hp cancel, mixer scale, filter gain
+cmd_config:                             ; wave zero, floating TTL, model, shift reset start, dc, mixer scale, filter gain
         jclr    #0,x:m_hsr,*
         movep   x:m_hrx,x0
         move    x0,x:G_ZERO
@@ -1743,7 +1743,7 @@ cmd_config:                             ; wave zero, floating TTL, model, shift 
         move    x0,x:G_SRSTART
         jclr    #0,x:m_hsr,*
         movep   x:m_hrx,x0
-        move    x0,x:<F_CC
+        move    x0,x:<F_DC
         jclr    #0,x:m_hsr,*
         movep   x:m_hrx,x0
         move    x0,x:F_MIXK
@@ -1761,7 +1761,7 @@ cmd_config:                             ; wave zero, floating TTL, model, shift 
         jsr     env_refresh_2
         jmp     reply_ok
 
-cmd_filter:                             ; a1, a2, a3, k4, wl, wb, wh, wleak (Q23 words, derived by the host)
+cmd_filter:                             ; a1, a2, a3, k4, dc, wl, wb, wh (derived by the host)
         jclr    #0,x:m_hsr,*
         movep   x:m_hrx,x0
         move    x0,x:<F_A1
@@ -1774,12 +1774,14 @@ cmd_filter:                             ; a1, a2, a3, k4, wl, wb, wh, wleak (Q23
         jclr    #0,x:m_hsr,*
         movep   x:m_hrx,x0
         move    x0,x:<F_K4
-        move    #>F_WL,r0
-        do      #4,cf_w
         jclr    #0,x:m_hsr,*
-        movep   x:m_hrx,x:(r0)+
+        movep   x:m_hrx,x0
+        move    x0,x:<F_DC
+        move    #>F_MLP,r0
+        do      #3,cf_w
+        jclr    #0,x:m_hsr,*
+        movep   x:m_hrx,y:(r0)+
 cf_w:
-        jsr     update_masks
         jmp     reply_ok
 
 cmd_read:                               ; reg -> shadow value
@@ -1834,23 +1836,21 @@ cw_not2:
         sub     x0,a
         move    a1,x1
         jmp     write_reg_1
-wd_coef:                                ; 32-35: a1 a2 a3 k4; 36-39: wl wb wh wleak (the last one sets the weights)
+wd_coef:                                ; 32-36: a1 a2 a3 k4 dc; 37-39: the weights of the filter's outputs
         move    #>39,x0
         cmp     x0,a
         jgt     wr_done
         move    x1,n1
         move    #>F_A1-32,r1
-        move    #>36,x0
+        move    #>37,x0
         cmp     x0,a
-        jlt     wd_store
-        move    #>F_WL-36,r1
-wd_store:
-        nop
+        jge     wd_weight
         move    y1,x:(r1+n1)
-        move    #>39,x0
-        cmp     x0,a
-        jne     wr_done
-        jsr     update_masks
+        jmp     wr_done
+wd_weight:
+        move    #>F_MLP-37,r1
+        nop
+        move    y1,y:(r1+n1)
 wr_done:
         move    x:G_WRET,r1
         nop
@@ -1888,7 +1888,7 @@ cw_modevol:                             ; $18: mode in the high nibble, volume i
         jsr     update_masks
         jmp     wr_done
 
-update_masks:                           ; routing and mode registers -> the Y weights, F_RT
+update_masks:                           ; the routing and voice 3 off -> the voices' weights, F_RT
         move    x:F_FILT,x1
         move    x:F_MODE,y1
         move    #0,r0
@@ -1911,29 +1911,12 @@ um_v2:  jset    #2,x1,um_r2
         move    a1,y:(r0)+
         jset    #3,y1,um_d2off          ; voice 3 off mutes it unless routed
         move    y0,y:(r0)+
-        jmp     um_mode
+        jmp     um_rt
 um_d2off:
         move    a1,y:(r0)+
-        jmp     um_mode
+        jmp     um_rt
 um_r2:  move    x0,y:(r0)+
         move    a1,y:(r0)+
-um_mode:                                ; the mode weights: each selected output's gain (gain / 2 words, from
-        clr     a                       ; the host with the coefficients); the high-pass brings a share of the
-        jclr    #0,y1,um_nlp            ; low-pass
-        move    x:F_WL,a
-um_nlp: jclr    #2,y1,um_nlk
-        move    x:F_WLEAK,x0
-        add     x0,a
-um_nlk: move    a1,y:(r0)+              ; mlp
-        clr     a
-        jclr    #1,y1,um_nbp
-        move    x:F_WB,a
-um_nbp: move    a1,y:(r0)+              ; mbp
-        clr     a
-        jclr    #2,y1,um_nhp
-        move    x:F_WH,a
-um_nhp: move    a1,y:(r0)+              ; mhp
-        clr     a
 um_rt:  move    x1,a
         tst     a
         jne     um_routed

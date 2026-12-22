@@ -355,8 +355,9 @@ dsp_setup:
         bsr     dsp_put
         dbra    d3,.cfg
         bsr     dsp_get
-        moveq   #0,d0                   ; the filter as the chip powers up: fc 0, res 0
+        moveq   #0,d0                   ; the filter as the chip powers up: fc 0, res 0, no output
         moveq   #0,d1
+        moveq   #0,d2
         move.l  tab_base,a0
         lea     coef,a1
         bsr     filter_coeffs
@@ -448,9 +449,9 @@ play:
         clr.l   clock24
         clr.l   gen_done
         clr.l   fc_now
-        clr.l   res_now
-        clr.l   fc_coef
-        clr.l   res_coef
+        clr.l   resfilt_now
+        clr.l   mode_now
+        clr.l   filt_coef
         clr.l   snap_done
         clr.l   stream_t0
         lea     reg_shadow,a0           ; no register has been written yet
@@ -662,8 +663,9 @@ log_reset:
         rts
 
 ; The logged SID writes become queue entries (cycle, register, value); a write
-; to the filter's cutoff or resonance is followed by the coefficient words as
-; pseudo registers 32-39.
+; that changes what the filter's coefficient words depend on (the cutoff, the
+; resonance, the number of routed voices, the mode) is followed by those words as
+; pseudo registers 32-38.
 ;
 ; A write that repeats the register's value and changes nothing in the model
 ; (src/ref/sid_ref.c, sid_ref_write) is not sent: tunes that rewrite every
@@ -714,11 +716,16 @@ log_to_pend:
         move.l  d0,(a3)+
         cmp.w   #21,d3
         bcs     .next
-        cmp.w   #23,d3
+        cmp.w   #24,d3
         bhi     .next
+        beq.s   .mode
+        cmp.w   #23,d3
         bne.s   .fc
-        lsr.l   #4,d0                   ; $17: resonance in the high nibble
-        move.l  d0,res_now
+        move.l  d0,resfilt_now          ; $17: resonance and routing
+        bra.s   .coef
+.mode:  lsr.l   #4,d0                   ; $18: the mode in bits 7-4
+        and.l   #15,d0
+        move.l  d0,mode_now
         bra.s   .coef
 .fc:    cmp.w   #21,d3
         bne.s   .fchi
@@ -734,24 +741,32 @@ log_to_pend:
         or.l    d0,d1
         move.l  d1,fc_now
 .coef:  move.l  fc_now,d0
-        move.l  res_now,d1
-        cmp.l   fc_coef,d0
-        bne.s   .changed
-        cmp.l   res_coef,d1
-        beq     .next                   ; original SID write remains queued; coefficients are already current
-.changed:
-        move.l  d0,fc_coef
-        move.l  d1,res_coef
+        move.l  resfilt_now,d1
+        move.l  mode_now,d2
+        move.l  d1,d3                   ; what the words are made from, in one long: resonance
+        lsl.l   #8,d3                   ; and routing, fc, mode
+        lsl.l   #3,d3
+        or.l    d0,d3
+        lsl.l   #4,d3
+        or.l    d2,d3
+        cmp.l   filt_coef,d3
+        beq     .next                   ; the SID write stays queued; the coefficients are current
+        move.l  d3,filt_coef
         move.l  tab_base,a0
-        lea     coef,a1
+        lea     coef_new,a1
         bsr     filter_coeffs
+        lea     coef,a0                 ; the words that changed follow the write, at its cycle
+        move.l  -12(a2),d2
         moveq   #32,d3
-.cw:    move.l  d2,(a3)+
+.cw:    move.l  (a1)+,d0
+        cmp.l   (a0)+,d0
+        beq.s   .same
+        move.l  d0,-4(a0)
+        move.l  d2,(a3)+
         move.l  d3,(a3)+
-        move.l  (a1)+,d0
         and.l   #$ffffff,d0
         move.l  d0,(a3)+
-        addq.l  #1,d3
+.same:  addq.l  #1,d3
         cmp.w   #32+DSP_FILTER_WORDS,d3
         bne.s   .cw
 .next:  subq.l  #1,d4
@@ -881,12 +896,13 @@ stream_t0:      ds.l    1               ; the tick of the first released frame, 
 reg_shadow:     ds.w    25              ; the registers as last sent ($ffff: not yet)
         even
 fc_now:         ds.l    1
-res_now:        ds.l    1
-fc_coef:        ds.l    1
-res_coef:       ds.l    1
+resfilt_now:    ds.l    1               ; the $17 byte
+mode_now:       ds.l    1               ; $18, bits 7-4
+filt_coef:      ds.l    1               ; what the coefficients were last made from
 pend_head:      ds.l    1
 pend_tail:      ds.l    1
-coef:           ds.l    DSP_FILTER_WORDS
+coef:           ds.l    DSP_FILTER_WORDS        ; as the DSP has them
+coef_new:       ds.l    DSP_FILTER_WORDS
 results:        ds.l    10
 handle:         ds.w    1
 stop_key:       ds.w    1

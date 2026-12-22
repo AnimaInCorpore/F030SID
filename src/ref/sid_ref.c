@@ -11,6 +11,7 @@
  * DSP mapping notes are marked "DSP:".
  */
 #include "sid_ref.h"
+#include "blep_table.h"
 #include "filter_tables.h"
 
 #include <math.h>
@@ -22,7 +23,6 @@
 static uint16_t wave_table[2][8][1 << 12];
 static uint16_t wave_dac[2][1 << 12];
 static uint16_t env_dac[2][1 << 8];
-static int32_t  blep_step[129];           /* S(i/64) - 1, Q23, i = 0..128 */
 
 static const uint16_t rate_counter_period[16] = {
     8, 31, 62, 94, 148, 219, 266, 312, 391, 976, 1953, 3125, 3906, 11719,
@@ -141,17 +141,6 @@ int sid_tables_init(const char *dir)
     build_dac_table(wave_dac[1], 12, 2.00, 1);
     build_dac_table(env_dac[0], 8, 2.20, 0);
     build_dac_table(env_dac[1], 8, 2.00, 1);
-
-    /* Integral of the cubic cardinal B-spline (support 4 samples) minus the
-     * unit step, for d = 0..2 frames after an edge. The kernel is symmetric,
-     * so the residual before an edge is the negative mirror image.
-     * DSP: 129 words in internal Y RAM (or 65 with a halved resolution). */
-    for (i = 0; i <= 128; i++) {
-        double x = i / 64.0, S;
-        if (x <= 1.0) S = 0.5 + x * (2.0 / 3.0) - x * x * x / 3.0 + x * x * x * x / 8.0;
-        else S = 1.0 - pow(2.0 - x, 4.0) / 24.0;
-        blep_step[i] = (int32_t)lrint((S - 1.0) * 8388608.0);
-    }
     return 0;
 }
 
@@ -641,7 +630,9 @@ static inline int64_t mpy(int32_t a, int32_t b) { return 2 * (int64_t)a * (int64
  * with a 4-point polyBLEP: the distance d to the edge (48-bit, signed) in
  * frames is d / D, D = freq * cycles per frame = (freq * BL_CYC16) >> 16 phase
  * units; pos = d * 4 / D is that distance in 1/64 frame, Q8 (16 quotient bits
- * of the DSP's DIV), an index and an interpolation fraction into blep_step.
+ * of the DSP's DIV), an index and an interpolation fraction into blep_step,
+ * the step residual after an edge (tools/ref/gen_blep_table.py; the kernel is
+ * symmetric, so the one before an edge is the negative mirror image).
  * The correction is jump * step, added to the DAC word before the envelope
  * multiply. Only plain triangle, saw and pulse are treated; noise, combined
  * waveforms, ring modulation and the test bit pass through as they are.
@@ -711,17 +702,17 @@ static int32_t voice_output_bl(const sid_ref_t *s, const sid_voice_t *v, uint32_
  */
 #define MIX_K23_6581      3491          /* voice units * volume -> 16-bit chip scale, Q23 */
 #define MIX_K23_8580      1586
-#define FILTER_GAIN       4194304       /* filter path gain, Q22: 1.0 (undoes the headroom shift); the gain of
-                                         * each output against a voice routed past the filter is fitted per
-                                         * cutoff and comes with the coefficients (wl, wb, wh) */
+#define FILTER_GAIN       4194304       /* filter path gain, Q22: 1.0 (undoes the headroom shift); the gain
+                                         * against a voice routed past the filter is in the weights that come
+                                         * with the coefficients (wl, wb, wh) */
 #define EXT_LP_W          5182881       /* external 15.9 kHz low-pass, g/(1+g), Q23 */
 #define EXT_HP_W          8522          /* external 15.9 Hz high-pass */
 
 static const int32_t mix_k23[2]      = { MIX_K23_6581, MIX_K23_8580 };
 
-void sid_mix_config(sid_model_t model, int32_t *hp_cancel, int32_t *mix_k, int32_t *filter_gain)
+void sid_mix_config(sid_model_t model, int32_t *dc, int32_t *mix_k, int32_t *filter_gain)
 {
-    *hp_cancel = 0x7fffff;                          /* reserved */
+    *dc = filter_dc[model][0];
     *mix_k = mix_k23[model];
     *filter_gain = FILTER_GAIN;
 }
@@ -735,25 +726,42 @@ static inline int32_t lim(int64_t acc)
 }
 
 /*
- * Host side (68030): the coefficient words from fc and res, by table lookup
- * and integer arithmetic only: no divide (1/x comes from a table with linear
- * interpolation) and the products that depend on fc alone are tabulated
- * (g, g*g, g*k0). Everything is Q21 until the words are formed.
+ * Host side (68030): the coefficient words from the filter registers, by table
+ * lookup and integer arithmetic only: no divide (1/x comes from a table with
+ * linear interpolation). Everything is Q21 until the words are formed.
  *
- *   D  = 1 + g*g + g*k0*kr            a1 = 1/D        a2 = g*a1      a3 = g*g*a1
- *   k4 = k/4 = k0*kr/4
- * The gains of the three outputs and the low-pass share in the high-pass output
- * depend on the cutoff alone and are read from the tables.
+ *   k  = kb + ka * s(res)             D  = 1 + g*g + g*k
+ *   a1 = 1/D       a2 = g*a1          a3 = g*g*a1       k4 = k/4
+ *
+ * g, ka, kb and the weights depend on the cutoff and, on the 6581, on how many
+ * voices are routed: its cutoff falls with what goes through it. Each output of
+ * the chip is a mix of the model's three, which makes up for the bilinear
+ * transform near half the codec rate and for the 6581's imperfect outputs; the
+ * selected outputs' weights are summed here, so the DSP has one weight for each
+ * of its three outputs. They are signed: the chip's low-pass and high-pass are
+ * inverted against the unfiltered voices they are mixed with, its band-pass is
+ * not.
+ *
+ * dc is the mixer's steady level: the voices do not swing around zero, and the
+ * 6581's summers add their own. The external filter takes it out, so it is heard
+ * when the volume, the routing or the mode moves it, which is how a SID plays
+ * samples.
  */
-void sid_filter_coeffs(sid_model_t model, unsigned fc, unsigned res, sid_filter_coeffs_t *c)
+static uint32_t mul_q21(uint32_t a, uint32_t b) { return (uint32_t)(((uint64_t)a * b) >> 21); }
+
+void sid_filter_coeffs(sid_model_t model, unsigned fc, unsigned resfilt, unsigned mode, sid_filter_coeffs_t *c)
 {
-    const uint64_t kr = filter_kr_q21[model][res];
-    const uint64_t g = filter_g_q21[model][fc];
-    const uint64_t g2 = filter_g2_q21[model][fc];
-    const uint64_t gk = (filter_gk0_q21[model][fc] * kr) >> 21;
-    const uint64_t k = (filter_k0_q21[model][fc] * kr) >> 21;
+    const unsigned routed = (resfilt & 1) + ((resfilt >> 1) & 1) + ((resfilt >> 2) & 1);
+    const unsigned set = filter_set[model][routed];
+    const unsigned res = (resfilt >> 4) & 15;
+    const int32_t *row = filter_row[set][fc >> 4];      /* ka, kb, three weights per mode at three resonances */
+    const int32_t *from = row + 2 + (res < 8 ? 0 : 9), t = filter_t_q15[model][res];
+    const uint32_t g = filter_g_q21[set][fc];
+    const uint32_t k = (uint32_t)row[1] + mul_q21((uint32_t)row[0], filter_s_q21[model][res]);
+    const uint32_t g2 = mul_q21(g, g), gk = mul_q21(g, k);
     uint64_t d = (1u << 21) + g2 + gk, m, a1, a2, a3, r, frac;
-    unsigned idx, e = 0;
+    unsigned idx, e = 0, i;
+    int32_t w[3];
 
     while ((d >> e) >= (2u << 21)) e++;                 /* d = m * 2^e, m in [1, 2) Q21 */
     m = d >> e;
@@ -768,15 +776,25 @@ void sid_filter_coeffs(sid_model_t model, unsigned fc, unsigned res, sid_filter_
     c->a2 = (int32_t)(a2 > 0x7fffff ? 0x7fffff : a2);
     c->a3 = (int32_t)(a3 > 0x7fffff ? 0x7fffff : a3);
     c->k4 = (int32_t)k;                                 /* k/4 in Q23 is k in Q21 */
-    c->wl = filter_wl_q22[model][fc];                   /* the outputs' gains: per cutoff, from the tables */
-    c->wb = filter_wb_q22[model][fc];
-    c->wh = filter_wh_q22[model][fc];
-    c->wleak = filter_wleak_q22[model][fc];
+    c->dc = filter_dc[model][((mode & 15) << 3) | (resfilt & 7)];
+    for (i = 0; i < 3; i++) {                           /* the selected modes together, between two resonances */
+        int32_t w0 = 0, w1 = 0;
+        unsigned m;
+        for (m = 0; m < 3; m++)
+            if (mode & (1u << m)) {
+                w0 += from[3 * m + i];
+                w1 += from[9 + 3 * m + i];
+            }
+        w[i] = w0 + ((((w1 - w0) >> 9) * t) >> 6);
+    }
+    c->wl = w[0];
+    c->wb = w[1];
+    c->wh = w[2];
 }
 
 static void filter_coeffs(sid_ref_t *s)
 {
-    sid_filter_coeffs(s->model, s->flt.fc, s->flt.res, &s->flt.c);
+    sid_filter_coeffs(s->model, s->flt.fc, (s->flt.res << 4) | s->flt.filt, s->flt.mode, &s->flt.c);
 }
 
 static void filter_write(sid_ref_t *s, unsigned reg, unsigned value)
@@ -784,11 +802,12 @@ static void filter_write(sid_ref_t *s, unsigned reg, unsigned value)
     sid_filter_t *f = &s->flt;
 
     switch (reg) {
-    case 0: f->fc = (f->fc & 0x7f8) | (value & 7); filter_coeffs(s); break;
-    case 1: f->fc = ((value << 3) & 0x7f8) | (f->fc & 7); filter_coeffs(s); break;
-    case 2: f->res = value >> 4; f->filt = value & 0x0f; filter_coeffs(s); break;
+    case 0: f->fc = (f->fc & 0x7f8) | (value & 7); break;
+    case 1: f->fc = ((value << 3) & 0x7f8) | (f->fc & 7); break;
+    case 2: f->res = value >> 4; f->filt = value & 0x0f; break;
     case 3: f->mode = value >> 4; f->vol = value & 0x0f; break;
     }
+    filter_coeffs(s);
 }
 
 /* One-pole TPT low-pass on a Q24 state, coefficient word w (g/(1+g), Q23).
@@ -808,7 +827,7 @@ static int32_t mix_output(const sid_ref_t *s, sid_filter_state_t *st, const int3
 {
     const sid_filter_t *f = &s->flt;
     const sid_filter_coeffs_t *c = &f->c;
-    int32_t direct = 0, xs = 0, x, s1h, v3h, v1h, v2h, hph, t, mixed, ml, mb, mh;
+    int32_t direct = 2 * c->dc, xs = 0, x, s1h, v3h, v1h, v2h, hph, t, mixed;
     int64_t xa, h3, v1, v2, hp, acc, y, y2;
     int i;
 
@@ -833,13 +852,8 @@ static int32_t mix_output(const sid_ref_t *s, sid_filter_state_t *st, const int3
     hp = xa - 4 * mpy(c->k4, v1h) - ((int64_t)v2h << 24);
     hph = (int32_t)(hp >> 24);
 
-    /* The selected outputs, each with its fitted gain (words hold gain / 2); the
-     * high-pass output carries a share of the low-pass. DSP: the three weights are
-     * set when the mode or the coefficients change. */
-    ml = ((f->mode & 1) ? c->wl : 0) + ((f->mode & 4) ? c->wleak : 0);
-    mb = (f->mode & 2) ? c->wb : 0;
-    mh = (f->mode & 4) ? c->wh : 0;
-    acc = 2 * (mpy(ml, v2h) + mpy(mb, v1h) + mpy(mh, hph));
+    /* The selected outputs as one mix of the filter's three (words hold weight / 2). */
+    acc = 2 * (mpy(c->wl, v2h) + mpy(c->wb, v1h) + mpy(c->wh, hph));
     t = lim(acc);
 
     acc = ((int64_t)direct << 24) + 8 * mpy(FILTER_GAIN, t);

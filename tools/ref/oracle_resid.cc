@@ -71,7 +71,7 @@ int main(int argc, char **argv)
     std::vector<Write> writes;
     long long end = 0;
 
-    reSID::SID sid;
+    static reSID::SID sid;              // (zeroed: reset() leaves some state as it finds it)
     setup(sid, is8580);
     // oracle_resid cal <6581|8580> <routed 0|1> <fc> <res> <mode> [wave]
     // Steady voice 1 note (wave: 0x10 tri, 0x20 saw, 0x40 pulse), at full
@@ -95,6 +95,87 @@ int main(int argc, char **argv)
         }
         double mean = sum / cnt;
         printf("%s routed=%u fc=%u res=%u mode=%u mean=%.1f rms=%.1f\n", argv[2], routed, fc, res, fm, mean, sqrt(sq / cnt - mean * mean));
+        return 0;
+    }
+
+    // oracle_resid dc <6581|8580> <filt> <mode> <fc> <res>
+    // The silent chip's level ahead of the external filter (which removes its
+    // steady part), at volume 0, 5, 10 and 15.
+    if (mode == "dc" && argc >= 7) {
+        const unsigned filt = atoi(argv[3]), fm = atoi(argv[4]), fc = atoi(argv[5]), res = atoi(argv[6]);
+        const auto put = [&](unsigned reg, unsigned value) { sid.write(reg, value); sid.clock(); };
+        sid.enable_external_filter(false);
+        put(21, fc & 7); put(22, fc >> 3); put(23, (res << 4) | filt);
+        printf("%s %u %u %u %u", argv[2], filt, fm, fc, res);
+        for (unsigned volume = 0; volume <= 15; volume += 5) {
+            put(24, (fm << 4) | volume);
+            double sum = 0;
+            for (long c = 0; c < 200000; c++) {
+                sid.clock();
+                if (c >= 100000) sum += sid.output();
+            }
+            printf(" %.1f", sum / 100000);
+        }
+        printf("\n");
+        return 0;
+    }
+    // oracle_resid filter <6581|8580> <fc> <res> <filt> <mode> <voices> <sustain> <cycles> <out.f32>
+    // The first <voices> voices play at <sustain>, routed by <filt>: saw and pulse
+    // notes of random pitch (60 Hz - 1 kHz) and width, a new one every 16 ms. The
+    // chip output, band-limited (windowed sinc, 48 frames) and read at the codec
+    // rate, as floats: what tools/ref/filter_fit.py measures the filter with.
+    if (mode == "filter" && argc >= 11) {
+        const unsigned fc = atoi(argv[3]), res = atoi(argv[4]), filt = atoi(argv[5]), fm = atoi(argv[6]);
+        const int voices = atoi(argv[7]), sustain = atoi(argv[8]);
+        const long cycles = atol(argv[9]);
+        const double step = (double)SID_CLOCK_HZ * SID_CODEC_DEN / SID_CODEC_NUM, pi = 3.14159265358979323846;
+        const int half = 24, fine = 2048;       // frames to either side, table points per frame
+        std::vector<float> taps((size_t)(half + 1) * fine + 2), chip((size_t)cycles), out;
+        for (size_t i = 0; i < taps.size(); i++) {
+            const double x = (double)i / fine, w = x < half ? 0.5 + 0.5 * cos(pi * x / half) : 0.0;
+            taps[i] = (float)((i ? sin(pi * 0.9 * x) / (pi * x) : 0.9) * w / step);
+        }
+        const auto put = [&](unsigned reg, unsigned value) { sid.write(reg, value); sid.clock(); };
+        put(21, fc & 7); put(22, fc >> 3); put(23, (res << 4) | filt); put(24, (fm << 4) | 15);
+        for (int v = 0; v < voices; v++) {
+            put(7 * v + 5, 0); put(7 * v + 6, sustain << 4);
+        }
+        uint32_t seed = 1;
+        const auto random = [&]() { seed = seed * 1664525 + 1013904223; return (seed >> 8) / 16777216.0; };
+        unsigned pitch = 0, width = 0, wave = 0;
+        const auto note = [&](int v, long k) {          // a new note takes four cycles, a write in each
+            if (k == 0) {
+                pitch = (unsigned)(1021 * pow(1000.0 / 60, random()));
+                width = 0x400 + (unsigned)(random() * 0x800);
+                wave = random() < 0.5 ? 0x21 : 0x41;
+                sid.write(7 * v, pitch & 255);
+            }
+            if (k == 1) sid.write(7 * v + 1, pitch >> 8);
+            if (k == 2) sid.write(7 * v + 3, width >> 8);
+            if (k == 3) sid.write(7 * v + 4, wave);
+        };
+        const long every = 5250;                        // the voices take turns
+        for (long c = -80000; c < cycles; c++) {
+            const long at = (c + 80000) % (3 * every);
+            const int v = (int)(at / every);
+            if (c >= -60000 && v < voices) note(v, at % every);
+            sid.clock();
+            if (c >= 0) chip[(size_t)c] = sid.output();
+        }
+        for (long i = half; i * step + half * step + 1 < cycles; i++) {
+            const double at = i * step;
+            double sum = 0;
+            for (long k = (long)ceil(at - half * step); k <= (long)floor(at + half * step); k++) {
+                const float x = (float)(fabs(k - at) / step * fine);
+                const int j = (int)x;
+                sum += (taps[j] + (taps[j + 1] - taps[j]) * (x - j)) * chip[(size_t)k];
+            }
+            out.push_back((float)sum);
+        }
+        FILE *f = fopen(argv[10], "wb");
+        if (!f) { perror(argv[10]); return 1; }
+        fwrite(out.data(), sizeof(float), out.size(), f);
+        fclose(f);
         return 0;
     }
 

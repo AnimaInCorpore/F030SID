@@ -106,7 +106,7 @@ int main(int argc, char **argv)
     {
         int32_t cc, mk, fg;
         sid_mix_config(model, &cc, &mk, &fg);
-        fprintf(vec, "cfg_hp_cancel equ %d\ncfg_mix_k equ %d\ncfg_filter_gain equ %d\n", (int)cc, (int)mk, (int)fg);
+        fprintf(vec, "cfg_dc equ %d\ncfg_mix_k equ %d\ncfg_filter_gain equ %d\n", (int)cc, (int)mk, (int)fg);
     }
     for (i = 0; i < 16; i++) tmp[i] = sid_tab_rate_period()[i];
     table(vec, "tab_rate", tmp, 16);
@@ -153,6 +153,7 @@ int main(int argc, char **argv)
     coef_words(vec, &s.flt.c);
     {
         size_t cap = nw + 1;
+        const sid_filter_coeffs_t c0 = s.flt.c;
         long *ef = malloc(cap * sizeof *ef);
         sid_filter_coeffs_t *ec = malloc(cap * sizeof *ec);
         for (frame = 1; c < end; frame++) {
@@ -172,17 +173,18 @@ int main(int argc, char **argv)
             nframes++;
         }
         /* The same run as a stream (src/m68k/streamtest.s): the writes stamped with
-         * their SID cycle, a write to $15-$17 followed by the four coefficient
-         * words as pseudo registers 32-35; and what the DSP's stream status must
-         * read afterwards (stream_expected.txt beside expected.txt). */
+         * their SID cycle, one to $15-$18 followed by the coefficient words it changes as
+         * pseudo registers 32-39; and what the DSP's stream status must read afterwards
+         * (stream_expected.txt beside expected.txt). */
         fprintf(vec, "vec_end equ %lld\nvec_stream:\n", end);
         for (k = 0; k < nw; k++) {
             fprintf(vec, "        dc.l    %lld,%u,%u\n", w[k].cycle, w[k].reg, w[k].value & 0xff);
-            if (w[k].reg >= 21 && w[k].reg <= 23) {
-                const int32_t *cw = &ec[k].a1;
+            {
+                const int32_t *cw = &ec[k].a1, *before = k ? &ec[k - 1].a1 : &c0.a1;
                 int j;
                 for (j = 0; j < SID_FILTER_COEFF_WORDS; j++)
-                    fprintf(vec, "        dc.l    %lld,%d,%u\n", w[k].cycle, 32 + j, (unsigned)cw[j] & 0xffffff);
+                    if (cw[j] != before[j])
+                        fprintf(vec, "        dc.l    %lld,%d,%u\n", w[k].cycle, 32 + j, (unsigned)cw[j] & 0xffffff);
             }
         }
         fprintf(vec, "        dc.l    $7fffffff,0,0\n");

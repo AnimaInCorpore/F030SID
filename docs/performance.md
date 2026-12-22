@@ -24,6 +24,11 @@ DSP-calibrated Hatari. Player SHA-256
 changes this check describes. All seventeen render clocks and diagnostic
 checksums match the C reference; `stream-gate` and `dsp-gate` pass.
 
+This is the published v0.2 player. The source has since changed the oscillator
+edges, the filter mix and the mixer's steady level (protocol v13,
+[cost](#current-optimizations)); the short gates pass with it, but this check has
+not been repeated.
+
 **Sixteen tunes pass both modes; Monofail exceeds real time** with 4
 overtakes in normal playback (120.34 s of audio) and 15 with diagnostics
 (121.26 s). Every passing tune measures 120.01 s of audio for 120.00 s of
@@ -268,6 +273,10 @@ does not resend coefficients.
   registers about 200 times a second (4,900 writes a second, nine in ten
   repeats): receiving and applying them had cost the DSP 43 cycles per
   frame, and costs 16 now.
+- **A filter write sends the coefficient words it changes**, not all eight
+  (protocol v13). That more than pays for the mixer's steady level, one instruction
+  (two cycles) a frame: the least ring fill of the random filter trace `filt_1` went
+  from 288 to 343 frames (6581) and from 1224 to 1280 (8580).
 - **The ring holds 4096 frames, one word each** (protocol v11; it was 1024
   stereo frames). The transmit interrupt sends each word twice, as left and
   right: `movep x:(r3)+n3,x:m_tx` with `n3` alternating between 0 and 1,

@@ -146,7 +146,7 @@ run_stream:
         bsr     dsp_put
         move.l  #cfg_sr_start,d0
         bsr     dsp_put
-        move.l  #cfg_hp_cancel,d0
+        move.l  #cfg_dc,d0
         bsr     dsp_put
         move.l  #cfg_mix_k,d0
         bsr     dsp_put

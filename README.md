@@ -10,7 +10,7 @@ F030SID.TTP tune.sid
 
 ## Download and run on a Falcon
 
-Download [F030SID.ZIP](https://github.com/AnimaInCorpore/F030SID/releases/download/v0.1/F030SID.ZIP)
+Download [F030SID.ZIP](https://github.com/AnimaInCorpore/F030SID/releases/download/v0.2/F030SID.ZIP)
 from [GitHub Releases](https://github.com/AnimaInCorpore/F030SID/releases).
 Extract the `F030SID` folder and transfer it to your Atari Falcon030. Keep the
 player, demo and documentation together, double-click `F030SID.TTP`, and enter
@@ -18,7 +18,8 @@ player, demo and documentation together, double-click `F030SID.TTP`, and enter
 filename instead. The DSP program is embedded; no separate `.LOD` is needed.
 
 Use a Falcon030 with a working DSP56001 and about 1 MB of free RAM. TOS 4.02
-is the tested emulator configuration. This is a preview for hardware testing:
+and FreeMiNT 1.19 without memory protection are the tested emulator
+configurations. This is a preview for hardware testing:
 physical-Falcon playback remains unverified. See [player instructions](docs/player.md)
 for options and [release packaging](docs/releases.md) for source and checksums.
 
@@ -37,18 +38,23 @@ the host, DSP and playback timing. See [processor split](docs/dsp-kernel.md#proc
 `release/f030sid.ttp` plays PSID files: `F030SID.TTP tune.sid [song] [-m 6581|8580]
 [-t seconds]`; `make package` wraps it into `release/F030SID.ZIP` (the player, a
 demo tune, a 40-column `README.TXT`, license text and source notices).
-The current published preview is [v0.1](https://github.com/AnimaInCorpore/F030SID/releases/tag/v0.1).
-Its packaged demo passes the 32-second player gate on both SID models. All
+The current published preview is [v0.2](https://github.com/AnimaInCorpore/F030SID/releases/tag/v0.2).
+Its packaged demo passes the 32-second player gate on both SID models. The
+source has since corrected faults that v0.2 still has: it mixes the filter's
+low-pass and high-pass outputs with the wrong polarity, loses 3-6 dB between 12
+and 16 kHz (now 1-3 dB) and leaves out the click of a volume change
+([reference model](src/ref/README.md#filter-mixer-and-external-filter)). All
 playback validation is from DSP-calibrated Hatari; no F030SID build has run
 on a physical Falcon.
 
-The latest load check (2026-10-09) covers the first 120 seconds of seventeen
-single-SID PSIDs in both normal and diagnostic playback. All seventeen
-checksums match the C reference; sixteen tunes pass the complete player gate.
+The latest load check (2026-10-09, the v0.2 player) covers the first
+120 seconds of seventeen single-SID PSIDs in both normal and diagnostic
+playback. All seventeen checksums match the C reference; sixteen tunes pass the complete player gate.
 Monofail records four transmitter overtakes in normal playback and fifteen
 with diagnostics. The pacing check now times the audio itself; by the old
-measure, which counted each tune's init routine, four more tunes failed. These are emulator measurements, not a guarantee for complete
-songs or physical hardware. See [performance results and limits](docs/performance.md).
+measure, which counted each tune's init routine, four more tunes failed. The
+check has not been repeated with the corrected source. These are emulator
+measurements, not a guarantee for complete songs or physical hardware. See [performance results and limits](docs/performance.md).
 
 `release/sidmenu.tos` provides a separate nine-tune keyboard menu using
 `MENU.INF`; it is built by `make all` but is not included in the ZIP.
@@ -59,7 +65,8 @@ What exists:
   three voices with every waveform, hard sync, ring modulation, the test bit and
   the ADSR state machine, bit-exact against reSID's frame clocking; band-limited
   triangle, saw and pulse (sample-instant phase, polyBLEP); the mixer, a
-  state-variable filter fitted to reSID's response (about 1.6 dB rms), the
+  state-variable filter fitted to reSID's response (8580 0.3 dB, 6581
+  1.8 dB rms on average; [details](src/ref/README.md#filter-mixer-and-external-filter)), the
   external filter; a 49.17 kHz SSI stream with a render-ahead ring and
   cycle-stamped register writes. The DSP is gated bit for bit against a C
   reference model (`src/ref/`, [`src/ref/README.md`](src/ref/README.md)).
@@ -67,7 +74,7 @@ What exists:
   [`tools/player/README.md`](tools/player/README.md)): PSID loader, a 6510 core,
   the filter coefficient derivation, the feed to the DSP stream. Gated end to
   end against the reference models, with independent playback timing checks.
-  The current source runs as an ordinary user-mode process, so it also plays
+  Since v0.2 it runs as an ordinary user-mode process, so it also plays
   under FreeMiNT, which has been tested only in Hatari
   ([under FreeMiNT](docs/player.md#under-freemint)). The v0.1 binary
   stays in supervisor mode and leaves FreeMiNT unresponsive while it plays.
@@ -121,7 +128,7 @@ with `/ucrt64/bin` on `PATH`; from a plain Git-bash some tools fail.
 | `make ratetest-hatari` | SSI rate test under Hatari (prescales 3, 1, 2) | Hatari |
 | `make dspprobe-hatari` | DSP bus probe under Hatari | Hatari |
 | `make run` | run `f030sid.tos` in a Hatari window | Hatari |
-| `make ref-gate`, `make filter-gate` | the reference model against reSID (voices exactly, the filter by spectrum) | host C/C++, numpy, scipy |
+| `make ref-gate`, `make filter-gate` | the reference model against reSID (voices exactly, the filter by spectrum and polarity) | host C/C++, numpy, scipy |
 | `make dsp-gate` | the DSP kernel against the reference, frame by frame, bit for bit | Hatari |
 | `make stream-gate` | compare SSI stream output and timing; stress mode allows timing failures | Hatari |
 | `make cpu-gate`, `make cpu-ref-check` | the 68030 6510 core against the C reference core; that core against libsidplayfp | Hatari; `make trace` |

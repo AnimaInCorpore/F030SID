@@ -40,15 +40,27 @@ MSYS2 shell with the UCRT64 toolchain on `PATH`. Last results:
 
    | | naive (reSID fast mode) | bl, 8580 | bl, 6581 |
    | --- | ---: | ---: | ---: |
-   | saw 441 Hz | -21.8 | -55.6 | -48.4 |
-   | saw 3801 Hz | -10.8 | -44.7 | -36.1 |
-   | pulse 441 Hz | -20.0 | -52.7 | -52.7 |
-   | pulse 3801 Hz | -9.5 | -57.4 | -57.4 |
+   | saw 441 Hz | -21.8 | -58.3 | -48.8 |
+   | saw 3801 Hz | -10.8 | -47.7 | -36.6 |
+   | pulse 441 Hz | -20.0 | -55.0 | -55.0 |
+   | pulse 3801 Hz | -9.5 | -52.5 | -52.5 |
    | triangle 441 Hz | -58.6 (8580) | -61.3 | -46.7 |
 
-   Level against the band-limited chip is within 2 dB (the cubic polyBLEP
-   kernel is a mild low-pass: -0.1 dB at 441 Hz, up to -2 dB for a narrow
-   pulse at 3.8 kHz).
+   Level against the band-limited chip is within 1 dB (the kernel is a mild
+   low-pass: -0.05 dB at 441 Hz, up to -1 dB for a narrow pulse at 3.8 kHz).
+
+   The kernel (`blep_table.h`, designed by `tools/ref/gen_blep_table.py`) is a
+   table, so its shape costs the DSP nothing. Up to v0.2 it was the cubic
+   B-spline, whose treble loss was the largest error of an unfiltered tune:
+
+   | against the chip's output, dB | 8 kHz | 10 kHz | 12 kHz | 14 kHz | 16 kHz |
+   | --- | ---: | ---: | ---: | ---: | ---: |
+   | B-spline (v0.2) | -1.0 | -1.8 | -2.8 | -4.3 | -6.3 |
+   | current kernel | 0.0 | -0.3 | -0.9 | -1.9 | -3.4 |
+
+   The current one also aliases 2-3 dB less, except for a narrow pulse at the
+   very top of the range (3.8 kHz: -52.5 dB, was -57.4). Four points do not
+   allow much more of both: `WEIGHT` in the generator trades one for the other.
 
 Findings from building the gate, relevant to the DSP design:
 
@@ -76,45 +88,84 @@ the DSP renders; `mix` is the same fed with the naive voices):
 
 - routing (`$17` low nibble), voice 3 off, mode bits LP/BP/HP, volume `$18`;
 - a TPT state-variable filter (Zavalishin) with 48-bit states: `g = tan(pi f0 / fs)`
-  and `k = k0(fc) * kr(res)` from `filter_tables.h` (the 68030 derives the words
-  `a1 a2 a3 k/4` on a register write), three outputs lp, bp, hp, each with its own
-  gain per cutoff, and a share of lp in the high-pass output;
+  and `k = kb(fc) + ka(fc) * s(res)` from `filter_tables.h` (the 68030 derives the
+  words `a1 a2 a3 k/4` on a register write). Each output of the chip is a mix of
+  the model's three (lp, bp, hp); the selected outputs' weights are summed on the
+  host, so the DSP multiplies by three weights whatever the mode. The low-pass and
+  high-pass weights are negative, as on the chip: both outputs are inverted against
+  the voices routed past the filter, the band-pass output is not;
+- the mixer's steady level (`dc`, by mode and routing): the voices do not swing
+  around zero and the 6581's summers add their own. The external filter takes it
+  out, so it is heard only when the volume, the routing or the mode moves it;
 - the external filters, a 15.9 kHz low-pass and a 15.9 Hz high-pass, one-pole TPT;
 - the mixer scale per model, calibrated on reSID (`mix_cal`, `oracle_resid cal`).
 
-The filter's parameters are measured from reSID, not derived:
-`tools/ref/filter_fit.py` routes a full-level noise voice through reSID's filter
-for 65 cutoffs, four resonances and each of the three outputs, divides the chip
-output's spectrum by that of the voice routed past the filter, and fits f0, k0,
-the three gains and the leak per cutoff jointly on all three outputs (the damping
-ratio per resonance from three cutoffs and all 16 settings).
-`tools/ref/gen_filter_tables.py` turns `filter_fit_<model>.txt` and
-`filter_q_<model>.txt` into `filter_tables.h`. What the fit found: the 8580 is a
-clean two-pole filter with f0 linear in fc up to about 15.5 kHz and gains near
-1.1; the 6581 sits at 240 Hz up to fc 250, rises steeply between fc 400 and 900,
-and reaches 15 kHz; its high-pass output has about half the low-pass's gain
-below fc 1400, and its band-pass output up to 1.7 times at the top.
+The filter's parameters are measured from reSID, not derived.
+`tools/ref/filter_fit.py` plays saw and pulse notes at changing pitches through
+reSID's filter for 37 cutoffs, the resonances 0, 8 and 15 and each output, divides
+the response by that of the same voices routed past the filter, and fits f0, the
+damping and the nine weights per cutoff to magnitude and phase, 70 Hz - 18 kHz (the
+resonance's curve `s` from all 16 settings at three cutoffs). What it takes into
+account:
 
-`make filter-gate` (`tools/ref/filter_gate.py`) routes the same noise voice
-(bit-exact in both) through each mode, five cutoffs and three resonances and
-compares the filter path's response (the output spectrum over that of the voice
-routed past the filter, so the stimulus and its aliasing cancel) of reSID and the
-reference over 100 Hz - 12 kHz, in bins 10 dB above reSID's own floor. Results
-(`tools/ref/filter_gate_results.txt`), mean rms error per mode, for the current fitted tables:
+- **A mix of the model's outputs** makes up for the bilinear transform, whose
+  low-pass and band-pass fall to zero at half the codec rate, and for the 6581's
+  outputs, which are not clean: its band-pass holds a share of low-pass, its
+  high-pass a share of band-pass.
+- **The weights depend on the resonance**, between those three settings along `s`:
+  a resonant 6581 filter distorts, which fills the band far above a low cutoff, and
+  one without resonance does not.
+- **The 6581's cutoff falls with what goes through it**, so it has a set of
+  parameters each for one, two and three routed voices, fitted to two levels
+  (sustain 15 and 8) at once. The 8580 is linear and has one set.
 
-| | low-pass | band-pass | high-pass | notch | all |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| current fit | 1.2 | 1.7 | 0.7 | 2.8 | 1.6 dB |
+`tools/ref/gen_filter_tables.py` turns `filter_fit_<model>.txt`,
+`filter_q_<model>.txt` and `filter_dc_<model>.txt` into `filter_tables.h`.
 
-Known gaps: the 6581 between fc 400 and 900 (the fit is 3-5 dB off in the
-low-pass there: the response depends on the resonance in a way k0 * kr does not
-capture, and the damping runs into the k < 4 limit of the coefficient word); the
-6581's band-pass at high cutoff (3-5 dB); the notch (the two outputs' phases
-matter there); everything is fitted at one signal level, so the 6581's
-level-dependent cutoff (its distortion) is frozen at that level and the
-distortion products themselves are not modelled. The unfiltered path is 2-3 dB
-louder than reSID's box-averaged output towards 10 kHz in this test: that is the
-aliasing of the frame-sampled noise voice, not the mixer.
+`make filter-gate` (`tools/ref/filter_gate.py`) routes the same notes (bit-exact in
+both, but for the band-limited edges) through each mode, seven cutoffs and three
+resonances, the 6581 also with three voices, and compares the filter path's
+response (the output's spectrum over that of the voices routed past the filter, so
+the stimulus and its aliasing cancel) of reSID and the reference in sixth-octave
+bands over 100 Hz - 12 kHz. Results (`tools/ref/filter_gate_results.txt`), mean rms
+error per mode in dB; "before" is the previous filter, fitted to a noise voice at
+one level with one gain per output, on the same test:
+
+| | low-pass | band-pass | high-pass | notch |
+| --- | ---: | ---: | ---: | ---: |
+| 6581, before | 5.8 | 8.7 | 4.1 | 4.0 |
+| 6581 | 1.8 | 1.9 | 1.3 | 2.3 |
+| 8580, before | 0.6 | 0.3 | 1.6 | 1.2 |
+| 8580 | 0.2 | 0.2 | 0.4 | 0.2 |
+
+The stimulus matters on the 6581. `filter_gate.py --noise` plays noise instead,
+which moves the cutoff differently: around fc 700 at high resonance by an octave. No
+linear filter can be right for both; the parameters are fitted to notes. With noise
+the 6581's means are 2.5, 2.1, 2.3 and 2.3 dB (before: 2.1, 6.8, 2.2 and 3.5).
+
+A magnitude cannot show an inverted output, so the gate also correlates the two
+complex responses against the unfiltered voices (+1: the same phase throughout,
+-1: inverted) and fails if any case is negative; the worst is +0.70. Up to v0.2
+the low-pass and high-pass outputs had the wrong sign, so filtered voices cancelled
+against unfiltered ones where the chip adds them, and the reverse.
+
+Steps of the volume register, which is how a SID plays samples and where the click
+of a volume change comes from, were nearly missing up to v0.2, because the model
+left out the steady level. Volume switched between 0 and 15, against reSID:
+
+| | 6581 | 8580 |
+| --- | ---: | ---: |
+| before, no voice / all voices routed to the low-pass | -46 / -48 dB | -29 / -29 dB |
+| now | +0.3 / +1.0 dB | +0.4 / +0.3 dB |
+
+Known gaps: the 6581 below fc 700, where one filter for all levels is 2-6 dB off
+(the worst case of the gate is the low-pass at fc 300, resonance 15: 6.6 dB): its
+cutoff follows the signal, within a note as well, and the DSP's coefficients are the
+host's, which does not know the level. A filter fitted to one level alone would
+reach 1-3 dB there. The distortion products themselves are not modelled; the weights
+give their bands the right level at most. The steps of the volume
+are equal in the model; on the 6581 the lower ones are 10% larger and the upper
+ones 15% smaller.
 
 ## Model scope
 
@@ -145,14 +196,17 @@ is not enough, the DSP's 56-bit accumulator or the host takes over:
 | cycles per frame, Q24 | 29 bits | only its fraction (24 bits) is added per frame; the integer part is a constant 20 |
 | DAC and combined-wave tables | 12 bit data | host-generated; combined tables are reSID's data files |
 
-The tables (wave DAC, envelope DAC, polyBLEP, the 16 combined waveforms) are
-built at start by `sid_tables_init` in host tools. Player builds embed them
+The tables (wave DAC, envelope DAC, the 16 combined waveforms) are built at start
+by `sid_tables_init` in host tools; the polyBLEP and filter tables are generated
+headers. Player builds embed them
 using `gen_player_tables.c`; the Falcon loads and uploads those embedded tables. reSID's `wave*.dat` and code are GPL-licensed, and this
 directory is derived from them.
 
 ## Files
 
 - `sid_ref.h`, `sid_ref.c`: the model.
+- `blep_table.h`, `filter_tables.h`: generated by `../../tools/ref/gen_blep_table.py`
+  and `gen_filter_tables.py`.
 - `../../tools/ref/oracle_resid.cc`: reSID driven frame-by-frame (`frames`) or
   cycle-by-cycle (`cycles`); built against `third_party/resid`.
 - `../../tools/ref/ref_run.c`: runs the model on a trace.
