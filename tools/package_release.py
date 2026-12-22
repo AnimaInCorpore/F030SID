@@ -57,7 +57,8 @@ def main():
     names = ('F030SID.ZIP', 'F030SID.TTP', 'F030SID-SOURCE.tar.gz')
     checksums = ''.join(f'{hashlib.sha256((output / name).read_bytes()).hexdigest()}  {name}\n'
                         for name in names)
-    (output / 'SHA256SUMS').write_text(checksums, encoding='ascii')
+    # As bytes: text mode on Windows would write CRLF, which sha256sum -c rejects.
+    (output / 'SHA256SUMS').write_bytes(checksums.encode('ascii'))
     print(f'Release assets prepared from {revision}:')
     print(checksums, end='')
 
