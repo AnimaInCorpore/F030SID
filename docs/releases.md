@@ -50,9 +50,11 @@ no overtakes or SSI underrun flag. The published player's SHA-256 is
 `stream-gate` and all 104 runs of `dsp-gate` pass. The uploaded assets are equal
 to the tested files.
 
-Not repeated since v0.2: the [two-minute check of real
-tunes](performance.md#current-check-2026-10-09), whose stress-trace comparison
-shows about the same load, and the FreeMiNT measurements. These are emulator
+After publication, on 2026-12-22, seven of the seventeen real tunes were
+[checked for two minutes](performance.md#check-of-v03-2026-12-22): every checksum
+matches, six tunes pass, and Monofail overtakes 11 times in normal playback and 24
+with diagnostics, more than v0.2 does on the same emulator (6 and 18). The other
+ten tunes and the FreeMiNT measurements were not repeated. These are emulator
 checks, not physical-Falcon validation.
 
 `tools/package_release.py` now writes `SHA256SUMS` with plain line ends on Windows

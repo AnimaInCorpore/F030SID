@@ -14,6 +14,39 @@ validation and whole-song coverage remain outstanding.
 
 ## Two-minute load check
 
+### Check of v0.3, 2026-12-22
+
+Seven of the seventeen tunes, those `fetch_heavy_corpus.py` provides, first 120
+seconds, default subsong and the header's chip model, on the published v0.3 and
+v0.2 players in the same calibrated Hatari (F030Arcade's pin `36580d91`). The
+other ten were not at hand and have not been checked with v0.3. All render clocks
+and diagnostic checksums match each version's C reference.
+
+**Six pass both modes with v0.3; Monofail exceeds real time, more than with v0.2.**
+Least ring fill of 3584 frames, for Monofail the overtakes and the length of the
+120.00 s of audio:
+
+| Tune | Model | v0.2 normal | v0.3 normal | v0.2 diagnostic | v0.3 diagnostic |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 808 Love | 8580 | 1645 | 1626 | 962 | 949 |
+| Comaland tune 1 | 8580 | 3570 | 3569 | 3567 | 3567 |
+| Comaland tune 4 | 8580 | 3474 | 3472 | 3444 | 3442 |
+| Knucklebusters | 6581 | 3499 | 3490 | 3245 | 3225 |
+| Lightforce | 6581 | 3552 | 3550 | 3543 | 3543 |
+| Thats the Way It Is main | 6581 | 3211 | 3203 | 3175 | 3162 |
+| Monofail, overtakes | 8580 | 6 | 11 | 18 | 24 |
+| Monofail, audio | 8580 | 120.51 s | 120.92 s | 121.51 s | 122.01 s |
+
+The tunes that fit lose at most 20 frames of buffer. Where the DSP is already
+overloaded every added cycle counts: Monofail takes 0.41 s longer, 0.3% of the
+playing time. That is the size of the one instruction (two of 326 cycles) the
+mixer's steady level adds to a frame, but no profile was made to confirm it.
+
+v0.2's own figures differ from the October check below (Monofail 4 and 15
+overtakes, 808 Love 1595 and 823 frames). The player and the gate are the same, the
+emulator is not: among other things its 68030 timing changed on 2026-11-23. Compare
+within a table only.
+
 ### Current check, 2026-10-09
 
 The same seventeen tunes, first 120 seconds, default subsong and the header's
@@ -26,9 +59,9 @@ checksums match the C reference; `stream-gate` and `dsp-gate` pass.
 
 This is the published v0.2 player. v0.3 changes the oscillator
 edges, the filter mix and the mixer's steady level (protocol v13,
-[cost](#current-optimizations)); the short gates pass with it, but this check has
-not been repeated. Its load is about that of v0.2, by the least ring fill (of
-3584 frames) of `stream-gate`'s stress traces, run on both on 2026-12-22 in
+[cost](#current-optimizations)); the short gates pass with it, and seven of these
+tunes were [checked again](#check-of-v03-2026-12-22). Its load is close to that of
+v0.2, by the least ring fill (of 3584 frames) of `stream-gate`'s stress traces, run on both on 2026-12-22 in
 calibrated Hatari; every checksum is equal to the reference:
 
 | Trace | v0.2, 6581 / 8580 | v0.3, 6581 / 8580 |

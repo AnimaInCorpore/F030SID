@@ -146,7 +146,8 @@ Sixteen tunes pass both normal and diagnostic gates. Monofail has four normal
 and fifteen diagnostic overtakes. The check before it (2026-10-05) also
 failed Last Ninja 2, Ghouls n Ghosts, Edge of Disgrace and RoboCop 3 on
 pacing; that gate counted their long init routines, which the current gate
-no longer does.
+no longer does. With v0.3, [seven of the tunes](performance.md#check-of-v03-2026-12-22)
+were checked again: six pass, Monofail overtakes 11 and 24 times.
 
 The register/value sequences match libsidplayfp over the common roughly
 110-second comparison window. This comparison does not establish exact

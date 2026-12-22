@@ -53,8 +53,11 @@ playback. All seventeen checksums match the C reference; sixteen tunes pass the 
 Monofail records four transmitter overtakes in normal playback and fifteen
 with diagnostics. The pacing check now times the audio itself; by the old
 measure, which counted each tune's init routine, four more tunes failed. The
-check has not been repeated with v0.3. These are emulator
-measurements, not a guarantee for complete songs or physical hardware. See [performance results and limits](docs/performance.md).
+v0.3 player was [checked with seven of these
+tunes](docs/performance.md#check-of-v03-2026-12-22) on 2026-12-22: six pass, and
+Monofail overtakes eleven times, against six for v0.2 on the same emulator. These
+are emulator measurements, not a guarantee for complete songs or physical
+hardware. See [performance results and limits](docs/performance.md).
 
 `release/sidmenu.tos` provides a separate nine-tune keyboard menu using
 `MENU.INF`; it is built by `make all` but is not included in the ZIP.
